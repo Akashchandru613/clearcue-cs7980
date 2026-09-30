@@ -1,0 +1,87 @@
+{
+ "title": "3D visemes \u00b7 maria",
+ "url": "/avatar-test.html?character=maria&still&framing=closeup",
+ "width": 480,
+ "height": 560,
+ "sheet": {
+  "columns": 5,
+  "tile": 240
+ },
+ "steps": [
+  {
+   "name": "v00-sil",
+   "eval": "avatarTest.viseme('sil', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v01-pp",
+   "eval": "avatarTest.viseme('pp', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v02-ff",
+   "eval": "avatarTest.viseme('ff', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v03-th",
+   "eval": "avatarTest.viseme('th', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v04-dd",
+   "eval": "avatarTest.viseme('dd', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v05-kk",
+   "eval": "avatarTest.viseme('kk', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v06-ch",
+   "eval": "avatarTest.viseme('ch', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v07-ss",
+   "eval": "avatarTest.viseme('ss', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v08-nn",
+   "eval": "avatarTest.viseme('nn', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v09-rr",
+   "eval": "avatarTest.viseme('rr', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v10-aa",
+   "eval": "avatarTest.viseme('aa', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v11-e",
+   "eval": "avatarTest.viseme('e', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v12-ih",
+   "eval": "avatarTest.viseme('ih', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v13-oh",
+   "eval": "avatarTest.viseme('oh', 1)",
+   "wait": 250
+  },
+  {
+   "name": "v14-ou",
+   "eval": "avatarTest.viseme('ou', 1)",
+   "wait": 250
+  }
+ ]
+}

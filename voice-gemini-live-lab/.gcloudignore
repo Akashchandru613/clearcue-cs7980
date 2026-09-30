@@ -1,0 +1,16 @@
+# what `gcloud run deploy --source .` uploads to Cloud Build: the code only, never keys or student videos
+.gcloudignore
+.git
+.gitignore
+node_modules/
+.env
+.env.*
+!.env.example
+recordings/
+test-output/
+.cache/
+backups/
+tests/
+docs/
+README.md
+.DS_Store

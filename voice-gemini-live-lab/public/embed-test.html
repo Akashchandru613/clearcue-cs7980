@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Embed test</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #f4f6f8; --fg: #16202a; --muted: #5b6b7b; --card: #fff; --line: #d8e0e7; --accent: #246b8f; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #0f1419; --fg: #e6edf3; --muted: #93a4b5; --card: #171e26; --line: #2a3542; --accent: #5fb3dd; } }
+      body { margin: 0; font: 15px/1.45 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); }
+      header { padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--card); }
+      h1 { font-size: 18px; margin: 0 0 4px; }
+      header p { margin: 0; color: var(--muted); font-size: 13px; }
+      main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; padding: 16px 20px; }
+      iframe { width: 100%; height: 760px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+      aside { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; }
+      button, select { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+      button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+      pre { margin: 0; padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 560px; overflow: auto; }
+      code { font-size: 12px; }
+      @media (max-width: 900px) { main { grid-template-columns: 1fr; } iframe { height: 640px; } }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Embedding the lab: a test host page</h1>
+      <p>What a VOICE page does: load the lab in an iframe (camera, microphone, autoplay allowed), send it commands, and receive its events. This page sends <code>start</code>/<code>end</code> and logs every message.</p>
+    </header>
+    <main>
+      <iframe id="lab" allow="camera; microphone; autoplay" title="Virtual patient"></iframe>
+      <aside>
+        <div class="row">
+          <button class="primary" id="start" type="button">Start session</button>
+          <button id="end" type="button">End session</button>
+          <select id="task" aria-label="Task">
+            <option value="naming">A · Object naming</option>
+            <option value="completion">C · Sentence completion</option>
+          </select>
+        </div>
+        <pre id="log">Waiting for the lab…</pre>
+      </aside>
+    </main>
+    <script>
+      // the lab's link: this page's own query (e.g. ?avatar=vidu&task=naming&key=…) is passed on, with embed=1
+      const q = new URLSearchParams(location.search);
+      q.set('embed', '1');
+      if (!q.has('patient')) q.set('patient', 'maria');
+      const lab = document.getElementById('lab');
+      lab.src = `/?${q}`;
+      const origin = location.origin; // the lab's origin (here, the same server)
+      const log = document.getElementById('log');
+      const lines = [];
+      const show = (text) => {
+        lines.unshift(`${new Date().toLocaleTimeString()}  ${text}`);
+        log.textContent = lines.slice(0, 200).join('\n');
+      };
+      window.addEventListener('message', (e) => {
+        if (e.origin !== origin || e.data?.source !== 'vovipa') return;
+        const { source, type, evidence, ...rest } = e.data;
+        show(`${type} ${JSON.stringify(rest)}${evidence ? ` (+ evidence: ${evidence.turns?.length ?? 0} turns, ${evidence.events?.length ?? 0} events)` : ''}`);
+        window.__messages = [...(window.__messages ?? []), e.data];
+      });
+      const send = (msg) => lab.contentWindow.postMessage({ target: 'vovipa', ...msg }, origin);
+      document.getElementById('start').onclick = () => send({ type: 'start' });
+      document.getElementById('end').onclick = () => send({ type: 'end' });
+      document.getElementById('task').onchange = (e) => send({ type: 'task', task: e.target.value });
+    </script>
+  </body>
+</html>

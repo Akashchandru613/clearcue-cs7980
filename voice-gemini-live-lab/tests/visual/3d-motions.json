@@ -1,0 +1,52 @@
+{
+ "title": "3D motions \u00b7 ben",
+ "url": "/avatar-test.html?character=ben&still&framing=bust",
+ "width": 480,
+ "height": 560,
+ "sheet": {
+  "columns": 4,
+  "tile": 260
+ },
+ "steps": [
+  {
+   "name": "m0",
+   "eval": "avatarTest.motion(0, 0, 'neutral')",
+   "wait": 250
+  },
+  {
+   "name": "m2",
+   "eval": "avatarTest.motion(2, 0.105, '2 strong nod')",
+   "wait": 250
+  },
+  {
+   "name": "m6",
+   "eval": "avatarTest.motion(6, 0.3, '6 head shake')",
+   "wait": 250
+  },
+  {
+   "name": "m1",
+   "eval": "avatarTest.motion(1, 0.5, '1 confused')",
+   "wait": 250
+  },
+  {
+   "name": "m7",
+   "eval": "avatarTest.motion(7, 0.36, '7 frustrated shake')",
+   "wait": 250
+  },
+  {
+   "name": "m8",
+   "eval": "avatarTest.motion(8, 0.17, '8 tap table')",
+   "wait": 250
+  },
+  {
+   "name": "m9",
+   "eval": "avatarTest.motion(9, 0.5, '9 struggling')",
+   "wait": 250
+  },
+  {
+   "name": "m10-thinking",
+   "eval": "avatarTest.avatar.motion=null; avatarTest.avatar.setState('thinking'); avatarTest.avatar.settle(); avatarTest.label('thinking (processing look)')",
+   "wait": 250
+  }
+ ]
+}

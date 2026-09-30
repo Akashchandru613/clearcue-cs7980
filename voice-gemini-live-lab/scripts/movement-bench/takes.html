@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Movement test take</title>
+    <style>
+      :root { --bg: #f6f4f1; --surface: #ffffff; --text: #1f2a33; --muted: #5d6870; --accent: #2a78d6; --border: #d9d4cd; color-scheme: light; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #15191d; --surface: #1f252b; --text: #e8eaed; --muted: #a3acb4; --accent: #3987e5; --border: #323a42; color-scheme: dark; } }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, sans-serif; }
+      main { max-width: 980px; margin: 0 auto; padding: 20px 16px 40px; }
+      h1 { font-size: 22px; margin: 0 0 6px; }
+      p { margin: 6px 0; color: var(--muted); }
+      .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+      @media (max-width: 720px) { .wrap { grid-template-columns: 1fr; } }
+      video { width: 100%; border-radius: 12px; background: #000; transform: scaleX(-1); }
+      .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; justify-content: center; min-height: 240px; }
+      .step { font-size: 26px; font-weight: 650; line-height: 1.3; }
+      .count { font-size: 15px; color: var(--muted); margin-top: 10px; font-variant-numeric: tabular-nums; }
+      .bar { height: 6px; background: var(--border); border-radius: 3px; margin-top: 12px; overflow: hidden; }
+      .bar > span { display: block; height: 100%; background: var(--accent); width: 0; }
+      button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 10px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      select { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Movement test take</h1>
+      <p>About two minutes. Sit as you would for a session with the patient. The card tells you what to do; just follow it. The video stays on this computer (it is saved in the lab's <code>.cache</code> folder, never uploaded or committed).</p>
+      <div class="row">
+        <label>Condition: <select id="cond"><option>normal light, usual distance</option><option>dim light</option><option>closer to the camera</option><option>farther from the camera</option><option>glasses on</option><option>other</option></select></label>
+        <button id="go" type="button">Start the camera</button>
+      </div>
+      <div class="wrap">
+        <video id="cam" muted playsinline></video>
+        <div class="card" aria-live="polite"><div class="step" id="step">Press “Start the camera”, check you are in view, then start the take.</div><div class="count" id="count"></div><div class="bar"><span id="bar"></span></div></div>
+      </div>
+    </main>
+    <script type="module">
+      import { protocolSteps } from '/bench/protocol.js';
+      const $ = (id) => document.getElementById(id);
+      let stream = null;
+      $('go').onclick = async () => {
+        if (!stream) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
+          $('cam').srcObject = stream;
+          await $('cam').play();
+          $('go').textContent = 'Start the take';
+          $('step').textContent = 'You are on the right. When ready, start the take.';
+          return;
+        }
+        $('go').disabled = true;
+        const steps = protocolSteps();
+        const type = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t)) ?? '';
+        const rec = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 2_500_000 });
+        const parts = [];
+        rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+        const stopped = new Promise((r) => (rec.onstop = r));
+        rec.start(1000);
+        const t0 = performance.now();
+        const total = steps.at(-1).to;
+        // the frames the analysis reads, 15 a second (what the app's tracker sees), each with its time
+        const take = new Date().toISOString().replace(/[:.]/g, '-');
+        const cam = $('cam');
+        const c = document.createElement('canvas');
+        c.width = 960;
+        c.height = Math.round((960 * cam.videoHeight) / cam.videoWidth);
+        const g = c.getContext('2d');
+        let n = 0;
+        let sending = Promise.resolve();
+        const grab = setInterval(() => {
+          const t = (performance.now() - t0) / 1000;
+          if (t > total) return;
+          g.drawImage(cam, 0, 0, c.width, c.height);
+          const i = n++;
+          c.toBlob((b) => {
+            sending = sending.then(() => fetch(`/frame?take=${take}&i=${i}&t=${t.toFixed(3)}`, { method: 'POST', body: b }).catch(() => {}));
+          }, 'image/jpeg', 0.9);
+        }, 1000 / 15);
+        await new Promise((resolve) => {
+          const tick = () => {
+            const t = (performance.now() - t0) / 1000;
+            const s = steps.find((x) => t >= x.from && t < x.to) ?? steps.at(-1);
+            $('step').textContent = s.text;
+            $('count').textContent = `${Math.max(0, Math.ceil(s.to - t))} s · step ${steps.indexOf(s) + 1} of ${steps.length}`;
+            $('bar').style.width = `${Math.min(100, (t / total) * 100)}%`;
+            if (t >= total) return resolve();
+            requestAnimationFrame(tick);
+          };
+          tick();
+        });
+        clearInterval(grab);
+        rec.stop();
+        await stopped;
+        $('step').textContent = 'Saving…';
+        await new Promise((r) => setTimeout(r, 500));
+        await sending;
+        const settings = stream.getVideoTracks()[0].getSettings();
+        const meta = { take, frames: n, frameSize: [c.width, c.height], steps, condition: $('cond').value, recordedAt: new Date().toISOString(), camera: { width: settings.width, height: settings.height, frameRate: settings.frameRate }, mime: rec.mimeType, userAgent: navigator.userAgent };
+        const blob = new Blob(parts, { type: rec.mimeType || 'video/webm' });
+        const res = await fetch(`/save?take=${take}`, { method: 'POST', headers: { 'x-meta': encodeURIComponent(JSON.stringify(meta)), 'Content-Type': blob.type }, body: blob });
+        const j = await res.json().catch(() => ({}));
+        $('step').textContent = res.ok ? `Saved (${j.file}). Thank you! You can record another take with a different condition.` : `Could not save: ${j.error ?? res.status}`;
+        $('go').disabled = false;
+        $('go').textContent = 'Record another take';
+      };
+    </script>
+  </body>
+</html>
