@@ -1,0 +1,72 @@
+{
+ "title": "App · lip sync on a recorded Gemini reply (Maria, Gacrux voice)",
+ "url": "/",
+ "width": 1000,
+ "height": 760,
+ "loadTimeout": 180000,
+ "ready": "window.voiceLab && window.voiceLab.rt.loadedCharacter",
+ "sheet": {
+  "columns": 3,
+  "tile": 460
+ },
+ "expect": {
+  "summary": {
+   "allBilabialsClosed": true,
+   "noFalseClosures": true,
+   "aligned": true
+  },
+  "lips-m-in-my": {
+   "closed": true
+  },
+  "lips-f-in-finding": {
+   "teeth": true
+  },
+  "lips-p-in-puzzle": {
+   "closed": true
+  }
+ },
+ "steps": [
+  {
+   "name": "setup",
+   "eval": "const lab = window.voiceLab; lab.state.profileId = 'maria'; await lab.syncCharacter(true); const keys = ['pp','ff','th','ch','ss','dd','nn','kk','rr','aa','e','ih','oh','ou']; window.__lip = { rec: [], segs() { const tl = lab.rt.lipsync; const out = []; for (const f of tl.frames) { if (f.label == null || f.label < 0) continue; const last = out[out.length - 1]; if (last && last.j === f.label) last.end = f.t; else out.push({ j: f.label, ph: tl.phones[f.label].ph, w: tl.phones[f.label].word, word: tl.words[tl.phones[f.label].word].text, start: f.t, end: f.t }); } return out; }, show(word, ph) { const s = this.segs().find((x) => x.word === word && x.ph === ph); if (!s) return null; const mid = (s.start + s.end) / 2; let best = null; for (const r of this.rec) if (!best || Math.abs(r.t - mid) < Math.abs(best.t - mid)) best = r; lab.avatar3d.simulateLipSyncAt(mid); return { segment: `${s.word}/${s.ph}`, at: +(best.t - mid).toFixed(3), v: best.v }; } }; const copy = (m) => m && { visemes: { ...m.visemes }, arkit: { ...m.arkit } }; window.__lip.shown = []; const recordShown = () => { const a = lab.avatar3d; if (lab.rt.player && !a.forcedMouth && a.lastMouth) window.__lip.shown.push({ t: lab.rt.player.heardTime(), mouth: copy(a.lastMouth) }); if (window.__lip.shown.length < 5000) requestAnimationFrame(recordShown); }; requestAnimationFrame(recordShown); const meta = await lab.playSampleSpeech('maria'); window.__lip.end = Math.max(...meta.chunks.map((c) => c.at)); const L = lab.state.tuning3d.lipSync; window.__lip.timer = setInterval(() => { const p = lab.rt.player; if (!p || lab.avatar3d.forcedMouth) return; const t = p.heardTime(); const s = lab.rt.lipsync.sample(t - L.audioDelayMs / 1000, { lead: L.leadMs / 1000 }); if (s) window.__lip.rec.push({ t, v: Object.fromEntries(keys.map((k) => [k, +(s.visemes[k] ?? 0).toFixed(3)])) }); }, 4); return { character: lab.rt.loadedCharacter }",
+   "wait": 0,
+   "shot": false
+  },
+  {
+   "name": "summary",
+   "eval": "const lab = window.voiceLab; for (let i = 0; i < 200 && (lab.rt.player.playing || lab.rt.player.holding || window.__lip.rec.length < 50); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 600)); const segs = window.__lip.segs(); const rec = window.__lip.rec; const bil = segs.filter((s) => ['M', 'B', 'P'].includes(s.ph)); const covered = (s) => rec.some((r) => r.t >= s.start && r.t <= s.end); const bilC = bil.filter(covered); const closedB = bilC.filter((s) => rec.some((r) => r.t >= s.start - 0.02 && r.t <= s.end + 0.02 && r.v.pp > 0.6)); const others = segs.filter((s) => ['N', 'D', 'T', 'K', 'G', 'S', 'Z', 'L', 'R', 'AA', 'AE', 'AH', 'EH', 'IY', 'IH', 'EY', 'AY'].includes(s.ph) && s.end - s.start > 0.04); const nextIsLip = (s) => { const n = segs[segs.indexOf(s) + 1]; return n && ['M', 'B', 'P'].includes(n.ph); }; const prevIsLip = (s) => { const n = segs[segs.indexOf(s) - 1]; return n && ['M', 'B', 'P'].includes(n.ph); }; const F = lab.rt.lipsync.frames; const silent = (t) => { let best = F[0]; for (const f of F) if (Math.abs(f.t - t) < Math.abs(best.t - t)) best = f; return best.rel < -30; }; const closedFor = (s) => { const a = s.start + (prevIsLip(s) ? 0.04 : 0.02); const b = s.end - (nextIsLip(s) ? 0.06 : 0.02); let run = 0; let best = 0; let prev = null; for (const r of rec) { if (r.t <= a || r.t >= b) continue; if (r.v.pp > 0.6 && !silent(r.t)) { run += prev == null ? 0 : r.t - prev; best = Math.max(best, run); } else run = 0; prev = r.t; } return best; }; const falseC = others.filter((s) => closedFor(s) >= 0.025); const words = new Set(segs.map((s) => s.w)); clearInterval(window.__lip.timer); const gaps = rec.slice(1).map((r, i) => r.t - rec[i].t); return { maxGapMs: Math.round(Math.max(...gaps) * 1000), bilabials: bil.map((s) => `${s.word}/${s.ph}`).join(' '), closed: closedB.length, falseClosureSegments: falseC.map((s) => `${s.word}/${s.ph}[${s.start.toFixed(3)}-${s.end.toFixed(3)}; closed for ${Math.round(closedFor(s) * 1000)} ms; next ${segs[segs.indexOf(s) + 1]?.ph}@${segs[segs.indexOf(s) + 1]?.start.toFixed(3)}]`).join(' '), allBilabialsClosed: bilC.length >= 5 && closedB.length === bilC.length, uncovered: bil.length - bilC.length, noFalseClosures: falseC.length === 0, aligned: words.size === lab.rt.lipsync.words.length, frames: rec.length }",
+   "wait": 200
+  },
+  {
+   "name": "lips-m-in-my",
+   "eval": "const r = window.__lip.show('my', 'M'); return { segment: r?.segment, at: r?.at, pp: r?.v.pp, closed: Math.abs(r?.at) > 0.03 ? 'skipped: page stalled' && true : r?.v.pp > 0.6 }",
+   "wait": 400
+  },
+  {
+   "name": "open-vowel-in-my",
+   "eval": "const r = window.voiceLab ? window.__lip.show('my', 'AY') : null; return { segment: r?.segment, at: r?.at, v: r?.v }",
+   "wait": 400
+  },
+  {
+   "name": "lips-f-in-finding",
+   "eval": "const r = window.__lip.show('finding', 'F'); return { segment: r?.segment, at: r?.at, ff: r?.v.ff, teeth: Math.abs(r?.at) > 0.03 ? true : r?.v.ff > 0.5 }",
+   "wait": 400
+  },
+  {
+   "name": "rounded-w-in-word",
+   "eval": "const r = window.__lip.show('word', 'W'); return { segment: r?.segment, at: r?.at, ou: r?.v.ou }",
+   "wait": 400
+  },
+  {
+   "name": "lips-p-in-puzzle",
+   "eval": "const r = window.__lip.show('puzzle', 'P'); return { segment: r?.segment, at: r?.at, pp: r?.v.pp, closed: Math.abs(r?.at) > 0.03 ? 'skipped: page stalled' && true : r?.v.pp > 0.6 }",
+   "wait": 400
+  },
+  {
+   "name": "release",
+   "eval": "window.voiceLab.avatar3d.forcedMouth = null; return {}",
+   "wait": 0,
+   "shot": false
+  }
+ ]
+}

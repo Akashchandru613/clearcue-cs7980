@@ -1,0 +1,39 @@
+{
+ "title": "App \u00b7 session with the 3D patient (mock Live API)",
+ "mock": true,
+ "url": "/",
+ "width": 1400,
+ "height": 1000,
+ "loadTimeout": 180000,
+ "ready": "window.voiceLab && window.voiceLab.rt.loadedCharacter",
+ "sheet": {
+  "columns": 3,
+  "tile": 460
+ },
+ "expect": {
+  "s2-mid-speech": {
+   "emotion": 6,
+   "state": "Speaking"
+  },
+  "s3-after-turn": {
+   "patientTurns": 1
+  }
+ },
+ "steps": [
+  {
+   "name": "s1-connected",
+   "eval": "const fakeCtx = new AudioContext(); const dest = fakeCtx.createMediaStreamDestination(); const osc = new OscillatorNode(fakeCtx, { frequency: 220 }); osc.connect(new GainNode(fakeCtx, { gain: 0 })).connect(dest); osc.start(); navigator.mediaDevices.getUserMedia = async () => dest.stream; document.getElementById('startBtn').click(); for (let i=0;i<80 && !window.voiceLab.rt.active;i++) await new Promise(r=>setTimeout(r,100)); return { active: window.voiceLab.rt.active }",
+   "wait": 300
+  },
+  {
+   "name": "s2-mid-speech",
+   "eval": "const i=document.getElementById('textInput'); i.value='Hello Ben, can you tell me about your work?'; document.getElementById('textForm').requestSubmit(); await new Promise(r=>setTimeout(r,1050)); const a=window.voiceLab.avatar3d; return { state: document.getElementById('statePill').textContent, emotion: a.emotion.code, audioLevel: +a.audio.level.toFixed(2) }",
+   "wait": 30
+  },
+  {
+   "name": "s3-after-turn",
+   "eval": "await new Promise(r=>setTimeout(r,2600)); const ev=window.voiceLab.evidence.toJSON(); return { patientTurns: ev.turns.filter(t=>t.role==='patient').length, codes: ev.turns.filter(t=>t.role==='patient').map(t=>[t.emotionCode,t.motionCode]) }",
+   "wait": 300
+  }
+ ]
+}

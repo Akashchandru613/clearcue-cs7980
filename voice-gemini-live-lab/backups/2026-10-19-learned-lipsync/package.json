@@ -1,0 +1,27 @@
+{
+  "name": "voice-gemini-live-lab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Exploration sandbox: a VOICE-style virtual patient on Gemini 3.8 Live, with rigged 3D patients (Rocketbox), photo-to-3D faces, and Gemini Live Avatar video.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "check": "node --check server.js && for f in public/js/*.js; do node --check \"$f\" || exit 1; done",
+    "fetch-models": "python3 -I scripts/fetch_rocketbox.py",
+    "test": "node --test \"tests/unit/*.test.mjs\"",
+    "test:visual": "node scripts/run-visual-tests.mjs",
+    "lipsync:corpus": "sh scripts/make-lipsync-corpus.sh",
+    "lipsync:benchmark": "node tests/lipsync/benchmark.mjs .cache/lipsync-corpus.nosync",
+    "lipsync:calibrate": "node tests/lipsync/calibrate.mjs .cache/lipsync-corpus.nosync"
+  },
+  "engines": {
+    "node": ">=21.7"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^0.10.18",
+    "google-auth-library": "^9.15.0",
+    "three": "^0.170.0",
+    "ws": "^8.18.0"
+  }
+}

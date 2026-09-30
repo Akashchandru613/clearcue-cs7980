@@ -1,0 +1,43 @@
+{
+ "title": "Photo \u2192 3D \u00b7 Ben's photo on Maria's head",
+ "url": "/avatar-test.html?character=maria&still&framing=closeup",
+ "width": 520,
+ "height": 600,
+ "loadTimeout": 180000,
+ "sheet": {
+  "columns": 3,
+  "tile": 300
+ },
+ "steps": [
+  {
+   "name": "x0-original",
+   "eval": "avatarTest.emotion(0, 1, 'original')",
+   "wait": 300
+  },
+  {
+   "name": "x1-from-photo",
+   "eval": "const r = await avatarTest.photo('/test-assets/photo-ben.png'); avatarTest.emotion(0, 1, 'face from photo'); return r;",
+   "wait": 400
+  },
+  {
+   "name": "x2-smile",
+   "eval": "avatarTest.emotion(2, 1, 'smile')",
+   "wait": 250
+  },
+  {
+   "name": "x3-sad",
+   "eval": "avatarTest.emotion(4, 1, 'sad')",
+   "wait": 250
+  },
+  {
+   "name": "x4-speaking-aa",
+   "eval": "avatarTest.viseme('aa', 0.8)",
+   "wait": 250
+  },
+  {
+   "name": "x5-pain",
+   "eval": "avatarTest.emotion(3, 1, 'pain')",
+   "wait": 250
+  }
+ ]
+}

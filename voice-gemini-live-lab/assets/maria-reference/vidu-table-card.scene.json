@@ -1,0 +1,16 @@
+{
+  "note": "The objects on the table in vidu-table-card.jpg (1376 x 768), in the shape /api/vidu/scene returns: box in 0-1000 picture coordinates; relation without left or right. The picture card (role card) is the naming task's card: Gemini never handles it (pickable false), the page shows each item's picture on its front face (face: its four corners, top-left, top-right, bottom-right, bottom-left, in 0-1 picture coordinates, found from the photo's pixels) and asks Vidu for her look at it. head: her head and neck (0-1 corners, same order), which the page watches to see her lean in to look at the card and sit back.",
+  "head": [[0.38, 0.06], [0.62, 0.06], [0.62, 0.55], [0.38, 0.55]],
+  "objects": [
+    {"name": "tissue box", "description": "a brown cardboard box of white tissues", "relation": "", "pickable": true, "box": {"ymin": 651, "xmin": 25, "ymax": 966, "xmax": 195}},
+    {"name": "clipboard", "description": "a brown clipboard holding a printed form", "relation": "holding the pen", "pickable": true, "box": {"ymin": 868, "xmin": 235, "ymax": 990, "xmax": 547}},
+    {"name": "pen", "description": "a black ballpoint pen", "relation": "lying on the clipboard", "pickable": true, "box": {"ymin": 888, "xmin": 339, "ymax": 927, "xmax": 436}},
+    {"name": "picture card", "description": "the white folded picture card", "relation": "between the clipboard and the paper cup", "pickable": false, "role": "card", "box": {"ymin": 777, "xmin": 527, "ymax": 990, "xmax": 709}, "face": [[0.5538, 0.7773], [0.6759, 0.8177], [0.6483, 0.9857], [0.5269, 0.9323]]},
+    {"name": "paper cup", "description": "a brown paper coffee cup", "relation": "behind the picture card", "pickable": true, "box": {"ymin": 732, "xmin": 680, "ymax": 904, "xmax": 757}},
+    {"name": "stethoscope", "description": "a black stethoscope, mostly hidden", "relation": "behind the picture card", "pickable": true, "box": {"ymin": 911, "xmin": 694, "ymax": 966, "xmax": 733}},
+    {"name": "brochure", "description": "a printed patient-information brochure", "relation": "behind the folder", "pickable": true, "box": {"ymin": 859, "xmin": 761, "ymax": 927, "xmax": 868}},
+    {"name": "hand sanitizer", "description": "a clear pump bottle of hand sanitizer", "relation": "behind the folder", "pickable": true, "box": {"ymin": 557, "xmin": 878, "ymax": 901, "xmax": 945}},
+    {"name": "pen holder", "description": "a black mesh cup holding pens", "relation": "at the back of the table", "pickable": true, "box": {"ymin": 667, "xmin": 970, "ymax": 901, "xmax": 1000}},
+    {"name": "folder", "description": "a manila file folder", "relation": "in front of the brochure", "pickable": true, "box": {"ymin": 909, "xmin": 798, "ymax": 1000, "xmax": 1000}}
+  ]
+}

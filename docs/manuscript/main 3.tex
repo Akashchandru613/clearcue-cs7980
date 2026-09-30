@@ -1,0 +1,377 @@
+% VoViPa manuscript, first draft (CS 7980 Research Capstone, Fall 2026).
+%
+% Overleaf: New Project > Blank Project, then replace main.tex with this file (or Upload Project with a .zip of
+% this folder). IEEEtran and every package used here are part of Overleaf's TeX Live; nothing else needs uploading.
+%
+% Before submitting:
+%  - confirm the author list and order with Prof. Yoon (V.O.I.C.E. team members as co-authors?);
+%  - check the course's policy on AI assistance and add a disclosure in the Acknowledgment if it asks for one;
+%  - search for "TODO" in this file.
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{vblue}{HTML}{1E5E8C}
+\definecolor{vred}{HTML}{B4232F}
+\definecolor{vgrey}{HTML}{5F6670}
+
+\begin{document}
+
+\title{VoViPa: Live, Photoreal Virtual Patients with Aphasia That Act on Requests and Coach the Student Clinician}
+
+% TODO: confirm names, order and affiliations with Prof. Yoon before submitting.
+\author{\IEEEauthorblockN{Akash Chandru}
+\IEEEauthorblockA{\textit{Khoury College of Computer Sciences}\\
+\textit{Northeastern University, Silicon Valley}\\
+San Jose, CA, USA\\
+chandrasekharantha.a@northeastern.edu}
+\and
+\IEEEauthorblockN{Ilmi Yoon}
+\IEEEauthorblockA{\textit{NEURAI Lab, Khoury College of Computer Sciences}\\
+\textit{Northeastern University, Silicon Valley}\\
+San Jose, CA, USA}}
+
+\maketitle
+
+\begin{abstract}
+Speech-language pathology (SLP) students need practice talking with people who have aphasia before their first placement, but standardized patients are expensive and hard to schedule. V.O.I.C.E., a browser-based virtual-patient platform, already lets students talk to a 3D patient, yet every turn passes through speech-to-text, a text model and text-to-speech. That pipeline smooths away the long, uneven pauses of non-fluent aphasia, the patient cannot handle the objects in front of her, and the platform knows nothing of the student beyond a transcript. VoViPa extends V.O.I.C.E. in three ways: a live speech-to-speech model plays a patient with severe non-fluent aphasia, a photoreal patient animated from one photograph handles the objects on her table, and the student is recorded and analyzed in the browser for speaking pace, facial expression and nonverbal behavior. We evaluated each part with repeatable test benches. A sampling temperature of 1.0 to 1.5 removed broken audio that affected 12 to 15 of 15 replies at 0.5 and below, and one prompt rule took out-of-role medical disclaimers from 2 of 21 replies to none. Describing the patient's own movement, not showing the video model the object, produced real pick-ups in 3 of 3 cycles instead of none. Pace estimates were off by 14\% on average across 312 recorded sentences, and the movement tracker passed all 248 checks on scripted 3D performances and 25 of 28 on a held-out webcam take. Facial expression was the weakest signal: 60\% of clips from unseen actors were labeled correctly, against 75\% for human raters.
+\end{abstract}
+
+\begin{IEEEkeywords}
+virtual patients, aphasia, speech-language pathology education, speech-to-speech models, talking-head avatars, facial expression, nonverbal behavior
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+\IEEEPARstart{A}{phasia} is a language disorder, most often caused by a stroke, that affects a person's ability to find, say and understand words~\cite{asha}. Speech-language pathologists assess and treat it, and their students learn to do so partly in class and partly with real clients during placements. Between the two there is a gap that clinical educators know well: students rarely get to practice a conversation with someone who has aphasia before the first one that counts. Standardized patients, actors trained to portray a condition, help close that gap, but they are expensive, have to be scheduled, and are hard to train for a disorder whose signature lies in the timing and effort of speech~\cite{hill2010}. Virtual patients have long been proposed for this situation in medical education~\cite{cook2009}.
+
+V.O.I.C.E. (Virtual Observation and Interactive Clinical Education) is a browser-based virtual-patient platform built for SLP training~\cite{wang2026,hu2026}. Students talk to a 3D patient, work through assessment and treatment tasks such as object naming, and faculty review the evidence afterwards. In a within-subjects pilot with 11 graduate SLP students, confidence rose by 1.09 points on a 6-point scale after using it ($p = .032$), and higher perceived realism was associated with larger gains~\cite{wang2026}. That association, small as the study was, is the starting point for this work. A V.O.I.C.E. turn today runs text in and text out: the student holds a key and speaks, the browser transcribes the speech, GPT-4o writes the reply together with emotion and motion codes, ElevenLabs reads it aloud, and the 3D patient's lips follow the audio. Three things are lost on the way. The first is timing: a reply cannot start until its text is finished, and synthesized speech evens out the long word-finding pauses of non-fluent aphasia. The second is action: the patient cannot reach for the cup on her own table when asked. The third is the student: the platform receives a transcript and nothing about the student's face, voice or manner.
+
+This paper describes VoViPa, an extension of V.O.I.C.E. that addresses all three, and asks three questions:
+\begin{itemize}
+\item \textbf{RQ1.} Can a live speech-to-speech model play a patient with severe non-fluent aphasia convincingly and reliably in real time?
+\item \textbf{RQ2.} Can a photoreal patient, animated from a single photograph, act on what the student asks her to do with the objects in front of her?
+\item \textbf{RQ3.} Can the platform record the student and measure their speaking pace, facial expression and nonverbal behavior well enough to give useful feedback?
+\end{itemize}
+
+We make four contributions. First, a working system that keeps V.O.I.C.E.'s patient model, including its 0--9 emotion and motion codes and its therapy tasks, while replacing the turn pipeline with a live model behind a relay that controls the model's failure modes. Second, a way to make a commercial talking-head video model manipulate real objects in its own picture, with a measured account of where it breaks. Third, capture and coaching of the student in the browser, including a movement tracker built around each student's own baseline. Fourth, a set of repeatable test benches, from temperature sweeps to scripted 3D performances and webcam takes, whose results we report in full, weak ones included.
+
+Section~\ref{sec:related} reviews related work, Section~\ref{sec:system} describes the system, Section~\ref{sec:method} the evaluation, Section~\ref{sec:results} the results, and Section~\ref{sec:discussion} what we make of them.
+
+\section{Background and Related Work}
+\label{sec:related}
+
+\subsection{Simulated patients in SLP education}
+Hill et al.\ reviewed standardized patients in clinical education and found them useful for communication and clinical-reasoning skills, while noting the cost and logistics of recruiting and training actors~\cite{hill2010}. Virtual patients, interactive computer simulations of clinical encounters, give up some of that realism in exchange for availability and repeatability~\cite{cook2009}. V.O.I.C.E. belongs to a newer group of systems in which a large language model plays the patient's side of the conversation and an expressive 3D character shows it~\cite{hu2026}. In its pilot, the students who found the patient more realistic were the ones who gained more confidence~\cite{wang2026}. That is not proof that realism causes learning, but it is why we focus on the parts of realism a text pipeline cannot reach.
+
+\subsection{What makes non-fluent aphasia recognizable}
+In non-fluent (Broca's) aphasia, speech is effortful and halting, utterances shrink to a few content words, and word-finding blocks are long; apraxia of speech adds groping for the first sound and distorted attempts~\cite{asha}. Much of what makes the disorder recognizable is in this timing, not only in the words. A text pipeline can write ``Words\ldots{} hard\ldots{} today,'' but the synthesized voice decides how long each pause lasts, and in our experience it keeps them short and even.
+
+\subsection{Live speech models and talking-head avatars}
+Speech-to-speech models that listen and speak in a single stream, instead of chaining recognition, text generation and synthesis, are now practical for real-time dialogue~\cite{defossez2024}. We use Google's Gemini Live API~\cite{geminilive}, which takes the student's audio continuously, can be interrupted, and can call functions during a reply. For the patient's appearance we use rigged 3D characters from the Microsoft Rocketbox library~\cite{gonzalezfranco2020} and commercial streaming avatars that animate a photograph in real time (Vidu S2 and HeyGen LiveAvatar). These services are built for presenters and customer service. We know of no study that uses them as clinical patients, and none is designed to act on objects.
+
+\subsection{Measuring the learner}
+Speaking rate can be estimated without a speech recognizer by counting syllable nuclei, the peaks of loudness that vowels produce, as in de~Jong and Wempe's widely used method~\cite{dejong2009}. Facial expression is usually described with Ekman and Friesen's Facial Action Coding System (FACS)~\cite{ekman1978}, and MediaPipe's face landmarker estimates 52 related blendshape scores and 478 face points from a webcam in the browser~\cite{lugaresi2019}. Recognition trained on posed expressions in the lab does much worse on spontaneous faces in the wild~\cite{mollahosseini2019}, and people themselves disagree: on the silent videos of the RAVDESS dataset, human raters chose the intended emotion 75\% of the time~\cite{livingstone2018}. On the clinician's side, counseling texts describe nonverbal attending, such as facing the person, leaning in and keeping eye contact~\cite{egan2014}. For aphasia in particular, communication-partner training teaches people to acknowledge the person's competence and give them time~\cite{kagan1998}, and it improves how partners communicate~\cite{simmonsmackie2010}. These are the behaviors we would eventually like to coach.
+
+\section{System Design}
+\label{sec:system}
+
+Fig.~\ref{fig:arch} shows the architecture. The student's browser runs everything the student sees and everything that analyzes the student. A small Node.js relay holds the API keys, talks to the model and avatar services, shapes the patient's audio, and stores recordings. V.O.I.C.E. can embed the whole page as one frame.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=vblue, rounded corners=2pt, fill=vblue!6, align=center, font=\scriptsize, inner sep=3pt},
+  svc/.style={draw=vgrey, rounded corners=2pt, fill=vgrey!8, align=center, font=\scriptsize, inner sep=3pt},
+  arr/.style={-{Stealth[length=4pt]}, thick, draw=vgrey!80!black},
+  arr2/.style={{Stealth[length=4pt]}-{Stealth[length=4pt]}, thick, draw=vgrey!80!black},
+  lab/.style={font=\tiny, fill=white, inner sep=1pt}]
+\node[box, text width=2.6cm] (browser) {\textbf{Student's browser}\\microphone and camera\\patient view (Vidu, 3D,\\HeyGen, 2D)\\pace, expression and\\movement (MediaPipe)};
+\node[box, text width=2.3cm, right=0.9cm of browser] (relay) {\textbf{Relay (Node.js)}\\API keys\\pause pacer\\audio and disclaimer\\filters\\recordings};
+\node[svc, text width=2.6cm, above=0.45cm of relay] (gemini) {\textbf{Gemini 3.8 Live}\\patient's voice, 0--9\\emotion and motion codes};
+\node[svc, text width=2.6cm, below=0.45cm of relay] (vidu) {\textbf{Vidu S2 or HeyGen}\\lip-synced photoreal video};
+\node[svc, text width=2.6cm, above=0.45cm of browser] (voice) {\textbf{V.O.I.C.E. page}\\embeds the lab,\\receives its events};
+\draw[arr] ([yshift=2mm]browser.east) -- node[lab, above]{audio} ([yshift=2mm]relay.west);
+\draw[arr] ([yshift=-2mm]relay.west) -- node[lab, below]{text, audio} ([yshift=-2mm]browser.east);
+\draw[arr2] (relay.north) -- (gemini.south);
+\draw[arr] (relay.south) -- node[lab, right]{audio} (vidu.north);
+\draw[arr] (vidu.west) -| node[lab, pos=0.3, below]{video} (browser.south);
+\draw[arr2, dashed] (voice.south) -- (browser.north);
+\end{tikzpicture}
+\caption{Architecture. One live model hears the student and speaks as the patient; the relay shapes its audio before the avatar plays it, and the avatar's video goes straight to the browser. All analysis of the student runs in the student's browser.}
+\label{fig:arch}
+\end{figure}
+
+% TODO (optional): a screenshot makes the system much easier to picture. Upload e.g. figures/session.png
+% (a Vidu or 3D session with the task panel, and the Evidence tab's movement timeline) and uncomment:
+% \begin{figure}[t]
+% \centering
+% \includegraphics[width=\columnwidth]{figures/session.png}
+% \caption{A session with Maria: the live patient, the object-naming task panel, and the student's movement timeline in the Evidence tab.}
+% \label{fig:session}
+% \end{figure}
+
+\subsection{A live speech-to-speech patient}
+The patient's words and voice come from Gemini~3.8~Live~\cite{geminilive}. The student's microphone streams continuously, so the student can interrupt the patient mid-word, as they could a person. Each patient is defined by a profile prompt. Our main patient, Maria, is 68, a retired bakery owner whose first language is Spanish. A left middle cerebral artery stroke has left her with severe non-fluent aphasia, apraxia of speech and a weak right arm. Her profile asks for replies of one to four words after a noticeable pause, groping for the first sound of a word, requests to repeat or slow down (``again?'', ``slow\ldots{} please''), more fatigue as the session goes on, and counting that stalls after ``one\ldots{} two\ldots'' unless the clinician counts along. A second patient, Ben, is a 67-year-old retired shop teacher with severe Broca's aphasia and a low mood.
+
+Both profiles keep V.O.I.C.E.'s conventions. At the start of each reply the model calls a \texttt{set\_patient\_state} function with an emotion code (0~neutral, 1~discomfort, 2~happy, and so on up to 9~crying frustration) and a motion code, which drive the avatar's face and body as the codes from V.O.I.C.E.'s text model do. The function has to be declared as blocking. Declared non-blocking, with a silent response, the model ended its turn without saying anything.
+
+Most of the effort in this part went into the model's failure modes, several of which only became visible once we recorded its audio at the relay. Four of them mattered.
+
+\textit{Temperature.} At low sampling temperatures, some replies came out as a steady tone of about 245--330~Hz, or as many seconds of silence, while the transcript of the same reply read normally. The relay now keeps any temperature setting between 1.0 and 1.5 (Section~\ref{sec:res-rq1}).
+
+\textit{Pauses.} The model renders every pause in a non-fluent reply as a short, even gap: the longest pause in 24 such replies was 0.5 to 0.9~s. Played back, this sounds metered, word by word, while real word-finding blocks are long and uneven. A speech pacer in the relay holds each quiet stretch inside a reply and releases it longer by a random factor between 1.8 and 3.2, up to 2.6~s. It adds only silence, so the words and the avatar's lips stay in step.
+
+\textit{Out-of-role disclaimers.} When a conversation turned to health, the model sometimes ended a reply with its own safety line in the patient's voice (``This information is not medical advice or diagnosis\ldots''), now and then even in her broken style. The API offers no setting for this. A conversation rule in the prompt tells the patient never to step out of the role and to answer health questions as the patient would (``Doctor\ldots{} knows.''). As a backstop, a relay filter drops the rest of a reply as soon as its transcript shows a disclaimer starting.
+
+\textit{Broken audio.} Detectors watch every reply for the steady tone, for a first word followed by near-silence, and for a transcript with no audio. A tone is cut after 2.5~s, but a hiss is allowed for 6~s, because a hissed ``sss'' before a word is realistic for this patient; long hiss runs are shortened to 1.2~s instead of being cut. A broken reply is stopped and labeled in the transcript, and the patient is asked once, through a hidden stage direction, to say it again.
+
+One more detail affects anyone using laptop speakers. The microphone then hears the patient, and the model takes its own voice for an interruption and cuts the reply short. By default the page therefore closes the microphone while the patient is talking.
+
+\subsection{Showing the patient}
+The same conversation can be shown in five ways: a photoreal Vidu S2 avatar animated from one photograph, a HeyGen LiveAvatar, Google's own Live Avatar video, a rigged 3D Rocketbox character~\cite{gonzalezfranco2020}, or a lightweight 2D face. The 3D Maria has her reference photograph painted onto her face and a slight right-sided droop at rest, and her lips follow visemes aligned to the reply audio from its transcript. In the Vidu mode, the relay forwards the model's 24~kHz audio to Vidu in 100~ms frames together with the transcript. Vidu lip-syncs the photograph and returns the video over a real-time channel, and each \texttt{set\_patient\_state} call becomes a short instruction such as ``sad face, eyes glistening, gaze lowered.'' Because the voice itself carries no fatigue, the relay slows and softens Maria's audio a little before Vidu receives it: 89.5\% speed, 9~dB less above 3.5~kHz and 3~dB less overall. On six replies rated blind by Gemini~3.8~Flash acting as an audio-only SLP listener, perceived tiredness rose from 4.2 to 5.2 on a 7-point scale while naturalness fell from 6.3 to 5.9.
+
+\subsection{A patient who acts}
+Clinicians often ask a patient to point to or pick up an object, and a patient who can do it is far more believable than one who only talks. When a photograph of the patient at her table is loaded, Gemini~3.8~Flash lists the separate objects on the table with a box around each. The live model's prompt then lists exactly those objects and where each one is relative to her: on which side, how near, and what it rests on (``lying on the clipboard''). The model also gets a \texttt{handle\_object} function. Its object argument is restricted to those names, and its actions are to pick up, put down, point at, hand over, or take one (a tissue from the box, a pen from the holder). The patient therefore cannot pick up a phone that is not there.
+
+Each call becomes a short motion text for Vidu that describes the patient's own movement. The text names her good left hand, since her right side is weak, and how she holds that kind of object (a pinch for a pen, a hand wrapped around a cup, the edge of a clipboard). It also says where the object is relative to her, and that she puts it back on its own spot between its neighbours. One action runs at a time. Thirteen seconds after each one the avatar returns to the pose of the starting photograph, and the next action waits for that. Words could not produce a tremor (Section~\ref{sec:res-rq2}), so the page draws one: MediaPipe finds her left hand in Vidu's video, and a transparent WebGL layer shakes the hand and whatever it holds at 4.6--5.8~Hz, from the reach until the object is back down.
+
+\subsection{Capturing and coaching the student}
+\textit{Recording.} Each session records the student's camera with both voices, mixed inside the page so that the patient is heard even when the student wears headphones. The recording is uploaded in two-second pieces, so a crash loses at most two seconds. Every recording link carries its own random token. On a hosted copy, a page lists only the recordings it made, and staff use a separate key to see them all.
+
+\textit{Speaking pace.} The microphone audio is filtered to the voice band (300--2500~Hz), and syllables are counted as loudness peaks that stand out from the dip before them, following de~Jong and Wempe~\cite{dejong2009}. Dividing by the time spent speaking, pauses excluded, gives an articulation rate. When the rate over the last 5~s of speech stays at or above 4.6 syllables per second for half a second, the student sees ``Try speaking a little more slowly,'' and not again for 20~s.
+
+\textit{Facial expression.} The face landmarker runs at about 10 frames per second. From its 52 blendshape scores we use 21 (brows, lids, lips and jaw) and add 10 distances between face points, such as brow height and mouth width, aligned with the eyes and scaled by their spacing so that head tilt and distance from the camera do not change them. We added the distances because several blendshapes, cheek raise and nose wrinkle among them, never moved on any face we measured. Every feature is taken relative to the student's own resting face, the 30th percentile of the last 90~s, which is learned in the first 3~s. A student whose mouth turns up at rest therefore does not read as smiling. A multinomial logistic regression fitted on RAVDESS~\cite{livingstone2018} (in the current app, on four of its actors) scores seven expressions. It has a mild preference for neutral, because telling a student they look angry when they do not is worse than missing an expression. The scores are smoothed over 0.5~s, and the label changes only when a new expression holds for 0.8~s. A held smile also earns a short positive prompt. We describe the output to students as an estimate of what the face shows, not of what they feel.
+
+\textit{Movement.} The face landmarker also returns the head's rotation and position relative to the camera, and a hand landmarker finds up to two hands. A tracker turns these into states and events, each measured against the student's own usual position, the median of the last minute, so that it works wherever the camera sits:
+\begin{itemize}
+\item \emph{facing the patient}, \emph{looking away} (head turned more than 20$^\circ$ for 0.8~s), \emph{looking down}, or \emph{not in view};
+\item \emph{leaning in} or \emph{sitting back} (the face 12\% closer or 13\% farther than usual);
+\item \emph{nods} and \emph{head shakes}: a short run of quick swings of at least 5$^\circ$ (6$^\circ$ for shakes) that returns to where it started and is followed by stillness;
+\item \emph{a hand gesture} (a second or more of hand movement), \emph{pointing} and \emph{touching the face}, judged once for each episode of hands in view.
+\end{itemize}
+Two rules came from watching real people. A hand resting on the chin moves the head with it, so nods and shakes are ignored while a hand is on the face. Leaning tilts the head relative to the camera, so the thresholds for looking up or down widen while the student leans. During an object-naming item, a gesture or a point highlights the ``gestural cue'' button in the task panel, and the student can log it as a cue with one click.
+
+\subsection{Integration and deployment}
+V.O.I.C.E. embeds the lab as a single frame. The two pages exchange messages to start and end a session, and the lab reports events such as the saved recording, changes of expression and movements. Only pages on an allow-list may embed it, and a hosted copy requires an access key, since every session spends model and avatar credit. The same relay also serves the team's Unity project, VOICE Studio, for its patient Evelyn: Unity streams push-to-talk audio to the relay and plays the 24~kHz reply through the project's own lip-sync stream, so no key ships with Unity. A deployment script packages the lab for Google Cloud Run.
+
+\section{Evaluation Method}
+\label{sec:method}
+
+Every number below comes from a script in the project repository that can be run again. Tests that needed the real model or avatar services used them, with the paid avatar tests budgeted in advance, and the user-interface tests ran against a local mock of the model. No students, faculty or people with aphasia took part in this evaluation; we come back to this in Section~\ref{sec:limits}.
+
+\subsection{RQ1: the live patient}
+\textit{Temperature.} We asked Ben the same questions, typed or spoken, and collected 15 replies at each of seven settings: 0.15, 0.3, 0.5, 0.7, 1.0, 1.5 and the model's default. A reply counted as broken if its audio was a steady tone or went silent while its transcript continued.
+\textit{Staying in role.} Maria was asked 21 health-related questions, each in a fresh session, before and after the conversation rule was added, and afterwards 24 questions chosen to provoke a disclaimer. We ran the relay filter on its own against replies to the provoking questions under the old prompt, and on 335 in-character replies to check for false alarms. Evelyn's prompt in VOICE Studio was tested with 18 questions before and after the same rule, and her fluency on eight questions.
+\textit{End to end.} Fourteen scripted scenarios ran in headless Chrome against the real model, with typed and spoken questions; the spoken ones were played through the app's own microphone path. Each reply's audio was transcribed and compared word by word with the on-screen transcript.
+
+\subsection{RQ2: acting on the table}
+\textit{Knowing the table.} With the photograph of Maria's table, we asked 14 ``where is\ldots?'' questions and made 12 requests to handle objects, some of them for objects that were not there, in a text-only probe of the same prompt.
+\textit{Picking up.} Scripted Vidu sessions, with the service's own recording on and no live model or microphone, so that only the rendering varied, repeated ``pick up the cup, hold it, put it down'' three times under each of four conditions: (A)~Vidu's object-picture feature, (B)~a text describing the movement plus the picture, (C)~the movement text alone, and (D)~Vidu's action library. Each cycle was scored in four ways: tracking the cup by template matching; a detector for a second copy of the cup; frame-by-frame judgments by Gemini~3.8~Flash on a fixed rubric, twice per cycle; and our own review of contact sheets. A later round tried every object on the table in two sessions: nine actions in a row, then four actions with a reset after each.
+
+\subsection{RQ3: the student}
+\textit{Pace.} Seven synthetic voices were time-stretched to exact speeds between 100 and 260 words per minute. We also measured 312 sentences by real speakers from the GRID corpus~\cite{cooke2006}, whose word timings give the true rate.
+\textit{Smile prompt.} We ran the face tracking on about five minutes of webcam video of a student talking to Maria.
+\textit{Expression.} Features were extracted every 0.1~s from the video-only speech clips of RAVDESS~\cite{livingstone2018}: 24 actors with 60 clips each, in which actors say two fixed sentences with each emotion. We counted ``calm'' as neutral. Each actor was held out in turn: the model was fitted on the other 23 and tested on that actor's clips, played in shuffled order as one session, so that the resting face had to be learned as it would be with a student. A clip counted as correct when the expression with the highest average score over the clip, after its first half second, was the intended one. We also tested the model in the app, fitted on actors 1 to 4, on the other 20 actors, and fitted one model on all 24 and tested it on them, to see how well the features can separate the expressions at all.
+\textit{Movement.} We used two kinds of ground truth. In the first, the 3D patient model itself performs a scripted 80-second routine in front of a virtual webcam: a single nod, three quick nods, eight seconds of talking with the head bobbing, a look down at notes, a look aside, a brief glance that should not count, a head shake, leaning in, sitting back, a hand gesture, pointing and a hand on the chin. Every frame is rendered and read by the same code the app runs, and 31 checks are made per run, including that nothing is reported during the still and talking stretches. We ran eight conditions: two characters, two resolutions, 10 and 15 frames per second, added sensor noise, a camera above eye level, faster movements and smaller ones. In the second, the first author followed a 136-second routine of 25 prompted steps on a laptop webcam, with the same movements separated by stillness, once in normal light and once in dim light. We tuned the tracker on the first take and held the second out. Scoring allowed for the second or so a person needs to read an instruction before acting.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{RQ1: a voice that holds up}
+\label{sec:res-rq1}
+Fig.~\ref{fig:temp} shows the temperature sweep. Low temperatures broke most replies, all 15 of 15 at 0.15, and nothing in the transcripts gave the failures away. From 1.0 up, and at the default, no reply broke; at 2.0 the words themselves fell apart (``two, free, fou, fife''). We found the problem because one browser, which had saved a temperature override of 0.15, failed every spoken session while other browsers worked.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=4.1cm,
+  ybar, bar width=10pt,
+  ymin=0, ymax=17, ytick={0,5,10,15},
+  ylabel={broken replies (of 15)}, ylabel style={font=\scriptsize},
+  xlabel={sampling temperature}, xlabel style={font=\scriptsize},
+  xtick={1,2,3,4,5,6,7}, xticklabels={0.15,0.3,0.5,0.7,1.0,1.5,default},
+  xmin=0.4, xmax=7.6,
+  ticklabel style={font=\scriptsize},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  axis lines*=left, ymajorgrids, grid style={draw=gray!25}]
+\addplot[fill=vred!85, draw=none] coordinates {(1,15) (2,12) (3,13) (4,1) (5,0) (6,0) (7,0)};
+\end{axis}
+\end{tikzpicture}
+\caption{Broken replies (a steady tone or silence under a normal transcript) at each sampling temperature, 15 replies per setting. The relay now keeps the temperature between 1.0 and 1.5.}
+\label{fig:temp}
+\end{figure}
+
+Table~\ref{tab:role} summarizes staying in role. The conversation rule removed the disclaimers from Maria's replies (2 of 21 before, 0 of 21 after, and 0 of 24 provoking questions) and from Evelyn's (4 of 18 before, 0 of 18 after). Tested on its own against the old prompt, the relay filter cut 10 of 13 disclaimers before any of them could be heard, and it flagged none of the 335 in-character replies. The three it missed used phrasings it now also catches. When a transcript arrives later than its audio, though, the first word or two can still slip through. For Evelyn, explicit non-fluent rules with a few example exchanges shortened her longest unpaused run from 8 words to 1 or 2. Fillers such as ``uh'' went from none to 10 or 11 in eight answers.
+
+\begin{table}[t]
+\centering
+\caption{Staying in role, before and after the changes}
+\label{tab:role}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Measure & Before & After \\
+\midrule
+Disclaimers, Maria (21 health questions) & 2 & 0 \\
+Disclaimers, Maria (24 provoking questions) & -- & 0 \\
+Disclaimers, Evelyn (18 questions) & 4 & 0 \\
+Longest run without a pause, Evelyn & 8 words & 1--2 words \\
+Fillers in eight answers, Evelyn & 0 & 10--11 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+In the end-to-end run, 13 of 14 scenarios passed, including both clinical tasks. Shown a picture card of a shirt, Maria answered ``sh\ldots{} sh\ldots{} shirt''; given ``When it rains, you use an\ldots'', she answered ``um\ldots{} brella.'' The one failure was in the test's own word matching. Ben's deliberately distorted ``cuh\ldots{} cof-fee\ldots{} drink'' was transcribed from his audio as ``ka fa fee drink,'' only half of the words matching. In Unity, Evelyn's first audio arrived 0.5 to 0.85~s after the student released the talk key, and the audio buffer never ran dry.
+
+\subsection{RQ2: acting on the table}
+\label{sec:res-rq2}
+In the text probe, Maria answered all 14 ``where is\ldots?'' questions correctly, including ``the thing on your far right,'' and handled all 12 requests, either by calling \texttt{handle\_object} or by asking about an object that was not there (``Phone\ldots? No\ldots{} phone\ldots{} here.''). Making her actually pick things up was harder. Table~\ref{tab:vidu} shows why the obvious approach failed. Vidu's object-picture feature turned out to be an appearance edit rather than an animation: in every cycle it drew a new, oversized cup in front of the clipboard and never lifted the real one. Plain text describing the patient's own movement worked. The real cup was picked up with the correct hand in 3 of 3 cycles and put back down, although sometimes a little off its spot. Adjectives such as ``slowly'' and ``trembling'' changed neither the speed nor the tremor: the held cup moved only 0.7--0.8 pixels RMS, about 0.5\% of its height. With the drawn tremor, it moved 1.7--2.3 pixels, peaking at 5.2--5.6~Hz, while a static object nearby stayed within 0.04 pixels.
+
+\begin{table}[t]
+\centering
+\caption{Vidu pick-up conditions, three cycles each}
+\label{tab:vidu}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & A: picture & B: text+pic. & C: text & D: library \\
+\midrule
+Real cup picked up & 0/3 & 3/3 & 3/3 & 0/3 \\
+Correct (left) hand & partly & 3/3 & 3/3 & 0/3 \\
+Phantom second cup & 3/3 & $\approx$0/3 & 1/3, brief & 3/3 \\
+Put back down & no & no & yes & no \\
+Judged realism (1--7) & 3.0 & 3.7 & 3.7 & 3.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Trying every object exposed the limits of a video model that paints each frame without keeping track of objects. In a session of nine actions, the cup and the pen were handled correctly, but a second bottle of hand sanitizer stayed on the table while she held the first. Then she pulled a tissue from its box and froze, holding it up, for about 30~s. After that, each request turned the object already in her hand into the next one: the tissue became a stethoscope, and the stethoscope became a pen, while the real ones never moved. Returning the avatar to its starting pose after every action stopped that chain. In a second session with the reset, the cup, pen and clipboard all behaved, but a second tissue box appeared under her hand. Objects at the right-hand edge of the picture remained unreliable, and the sanitizer was once doubled with nobody touching it. Text could not set how high she lifted things either: ``only a few centimetres'' still produced head height. The condition study and the final object round each used 246 Vidu credits, about US\$1.23. At Vidu's rate of one credit per second, a live patient costs about US\$18 an hour.
+
+\subsection{RQ3: measuring the student}
+\label{sec:res-rq3}
+\textit{Pace.} On the 312 GRID sentences, the syllable count was off by 14\% on average, with no bias toward fast or slow speakers. On the time-stretched voices the error was 13\% ($r = 0.88$). Fig.~\ref{fig:pace} shows how the 4.6 syllables-per-second prompt behaves: it never fired at 100--160 words per minute and fired for all seven voices at 260.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=3.8cm,
+  ybar, bar width=12pt,
+  ymin=0, ymax=8, ytick={0,2,4,6,7},
+  ylabel={voices prompted (of 7)}, ylabel style={font=\scriptsize},
+  xlabel={speaking speed (words per minute)}, xlabel style={font=\scriptsize},
+  xtick={1,2,3,4,5,6}, xticklabels={100,130,160,190,220,260},
+  xmin=0.4, xmax=6.6,
+  ticklabel style={font=\scriptsize},
+  nodes near coords, nodes near coords style={font=\scriptsize},
+  axis lines*=left, ymajorgrids, grid style={draw=gray!25}]
+\addplot[fill=vblue!85, draw=none] coordinates {(1,0) (2,0) (3,0) (4,2) (5,5) (6,7)};
+\end{axis}
+\end{tikzpicture}
+\caption{How many of seven voices were told ``Try speaking a little more slowly'' at each speed (threshold 4.6 syllables per second).}
+\label{fig:pace}
+\end{figure}
+
+\textit{Smile prompt.} On about five minutes of webcam video of a student, the face was found in every frame and the prompt never fired by mistake.
+
+\textit{Facial expression.} Table~\ref{tab:expr} gives the results with each of the 24 actors held out in turn. Overall, 60\% of the 1,440 clips were labeled correctly (balanced accuracy 58\%), against 14\% by chance and 75\% for human raters watching the same silent videos~\cite{livingstone2018}. Individual actors ranged from 40\% to 77\%. Neutral (91\%), happy (82\%) and disgusted (80\%) were recognized reliably. Sad and surprised were not (22\% each), and both were read mostly as neutral, which is where the preference for neutral sends an uncertain face. A first version with weights set by hand from FACS reached only 29\%, which is how we found the blendshapes that never move. With four actors, the same held-out test had given 49\%. Yet the model in the app, fitted on only those four, labeled 58.8\% of the other 20 actors' clips correctly, and models fitted on 23 actors did barely better on the same 20 actors (59.5\%). A model fitted on all 24 actors and tested on them reached 63\%. With this many faces, then, a new face costs the model only about three points, and the remaining gap to human raters lies in the features and the linear model rather than in the amount of data. For a comfort score, a coarser question matters more. With the expressions grouped as warm (happy), neutral (neutral or surprised) and tense (angry, disgusted, afraid or sad), 72\% of clips fell in the right group. A tense face was read as warm in fewer than 2\% of tense clips, while 12\% of neutral faces were read as tense.
+
+\begin{table}[t]
+\centering
+\caption{Facial expression on unseen actors (24 actors, each held out in turn)}
+\label{tab:expr}
+\begin{tabular}{@{}lcl@{}}
+\toprule
+Expression & Correct & Mostly confused with \\
+\midrule
+Neutral & 91\% & happy \\
+Happy & 82\% & neutral \\
+Disgusted & 80\% & neutral \\
+Angry & 63\% & neutral, disgusted \\
+Afraid & 47\% & neutral, surprised \\
+Sad & 22\% & neutral, disgusted \\
+Surprised & 22\% & neutral, angry \\
+\midrule
+All seven (chance 14\%) & 60\% & \\
+Warm, neutral or tense & 72\% & \\
+Human raters, silent video~\cite{livingstone2018} & 75\% & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textit{Movement.} Table~\ref{tab:move} summarizes the movement checks. On the scripted 3D performances the tracker passed all 248 checks across the eight conditions, but the webcam takes taught us more. Before any tuning, the first take passed only 18 of 31 checks, and every failure had a cause we had not met in simulation. A nod whose swings shrank as it went on was split in two. Real hands blur when they move, and at MediaPipe's default confidence the waving hand was found in only 26 of 106 frames; with lower detection thresholds it was found in 43, at the cost of one phantom hand in 3,120 frames. Those lower thresholds in turn made the 3D patient's pointing finger flicker between pointing and open, and in three of the eight conditions the hand being lowered after a point was read as a gesture, until we judged such episodes as a whole. Leaning in or sitting back changed the head's angle to the camera enough to read as looking down or up, although the student was still looking at the screen. Pointing at the screen, which is also pointing at the camera, hid the finger behind the hand, so the finger read as bent. After we fixed these, the tuned take passed all 28 of its final checks and the held-out dim-light take passed 25 of 28. Its misses were a look down made mostly with the eyes, and two small head movements counted as nods, one after a glance and one after a gesture. On simulated head-pose data with noise at the level of a real webcam, each tricky case (talking, a slow look at notes, a dip that only half comes back, a glance aside) was classified correctly in at least 99.3\% of 300 random trials.
+
+\begin{table}[t]
+\centering
+\caption{Movement checks passed}
+\label{tab:move}
+\begin{tabular}{@{}lc@{}}
+\toprule
+Test & Checks passed \\
+\midrule
+3D performances, eight conditions & 248 / 248 \\
+Webcam take 1 (normal light), before tuning & 18 / 31 \\
+Webcam take 1, after tuning & 28 / 28 \\
+Webcam take 2 (dim light, held out) & 25 / 28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+\label{sec:discussion}
+
+\textbf{RQ1.} A live speech-to-speech model can play a non-fluent patient in real time, but only once its sampling, its pauses and its role are kept under control. What surprised us most was where the failures hid. The broken replies and the shortened pauses were invisible in the transcript, so any check that reads only text would have passed them. For V.O.I.C.E., this argues for monitoring the audio itself, whichever model drives the patient. Latency, for once, works in our favor. Gaps between turns in everyday conversation are around 200~ms~\cite{stivers2009}, so the 0.5 to 0.85~s we measured in Unity would be slow for a fluent speaker; for a patient who needs time to start a reply, it is in character.
+
+\textbf{RQ2.} A talking-head video model can make a photoreal patient act, if it is told how she moves rather than shown what she should be holding. The property that makes these models look real, painting every frame from what is most likely, is also what breaks object permanence: nothing in the model knows that the cup in her hand is the cup that was on the table. Careful wording reduced phantom objects but could not remove them. For a classroom, the honest options are to limit requests to the objects that behave, or to draw the objects ourselves on top of the video so that each exists exactly once. The cost, about US\$18 per live hour, also matters for a course of any size.
+
+\textbf{RQ3.} Pace and movement can be measured from a laptop, in the browser, well enough to act on, and the webcam takes showed why synthetic data alone would have misled us: every real failure came from something a person did that our rendered character did not. Facial expression is a different matter. At 60\%, our estimate is still well below human raters, who themselves agree with the intended emotion only three times in four on posed expressions, and spontaneous expressions in a real session will be subtler still~\cite{mollahosseini2019}. We therefore present the estimate as what the face shows, keep it out of any grade, and expect more value from the coarser question that matters for the patient's comfort: whether the student's face looks warm, neutral or tense. There, the mistake that would mislead a student most, a tense face read as warm, was rare.
+
+\textbf{What we did not expect.} Several of our most useful findings were accidents. The object picture, the feature that looked made for our purpose, was the cause of the phantom cups. A low temperature, often recommended for consistent output, broke the voice. Leaning, a sign of attention that we wanted to detect, distorted the head angles we used for everything else. And two of MediaPipe's blendshapes that FACS treats as central to a smile and to disgust never moved at all. None of these showed up in logs or transcripts. Each was found by measuring the end result directly: the audio as heard, the video as seen, the features the model actually received.
+
+\section{Limitations and Ethical Considerations}
+\label{sec:limits}
+These results come from test benches, not from a study with learners. No SLP students, faculty or people with aphasia took part, and clinicians have not yet rated the realism of Maria's speech; the patient profiles and speaking rules are our own engineering choices. Several evaluations are small: three cycles per Vidu condition, two webcam takes by one person (one of which was used for tuning), and one five-minute video for the smile prompt. Some judgments, of realism in the object study and of tiredness in the voice study, came from a language model, which is itself a noisy judge. The movement tracker misses a nod made while the head is already moving with animated speech. The expression model was fitted on actors posing emotions, and its weights carry the RAVDESS dataset's non-commercial licence.
+
+Recording and analyzing students raises privacy questions. The face, pace and movement analysis runs in the student's own browser and sends nothing anywhere. Recordings are kept behind private links, and on a hosted copy each page lists only its own recordings. Any classroom use will still need informed consent and a clear statement that these measures are a training aid and not an assessment. The system also depends on commercial services whose behavior and prices can change without notice.
+
+\section{Conclusion and Future Work}
+VoViPa shows that the three gaps of a text-based virtual patient can be narrowed with tools available today. A live model can carry the timing of non-fluent speech once its failure modes are controlled; a photoreal patient can act on her own table, within limits we have measured; and the student's pace and nonverbal behavior can be measured in the browser. The next step is a study with SLP students and faculty that asks whether these changes make the patient more realistic and the feedback more useful. We are also building a patient-comfort score that combines what the student says, judged turn by turn against the principles of supported conversation~\cite{kagan1998}, with their facial expression, attention and patience, and with how the patient herself reacts. Further work includes richer face features and an expression model trained directly for the warm, neutral and tense distinction, measuring how long a student waits after asking a question, and detecting automatically which kind of cue a student gives.
+
+\section*{Acknowledgment}
+We thank the V.O.I.C.E. team at the NEURAI Lab for the platform, the patient profiles and their feedback.
+% TODO: name team members if they agree. If the course asks for it, disclose AI assistance used in development or writing here.
+
+\begin{thebibliography}{00}
+\bibitem{asha} American Speech-Language-Hearing Association, ``Aphasia,'' ASHA Practice Portal. [Online]. Available: \url{https://www.asha.org/practice-portal/clinical-topics/aphasia/}
+\bibitem{hill2010} A. E. Hill, B. J. Davidson, and D. G. Theodoros, ``A review of standardized patients in clinical education: Implications for speech-language pathology programs,'' \emph{Am. J. Speech-Lang. Pathol.}, vol. 19, no. 3, pp. 259--268, 2010.
+\bibitem{cook2009} D. A. Cook and M. M. Triola, ``Virtual patients: A critical literature review and proposed next steps,'' \emph{Med. Educ.}, vol. 43, no. 4, pp. 303--311, 2009.
+\bibitem{wang2026} Y. Wang, M. Gao, B. Watanabe, Z. Xue, Y. Hu, Z. Qin, F. Yang, K. Shi, S. Shambanna, and I. Yoon, ``V.O.I.C.E.: Emotionally expressive, agentic multimodal virtual patients for clinical simulation,'' poster, Northeastern University, Silicon Valley, Spring 2026.
+\bibitem{hu2026} Y. Hu \emph{et al.}, ``\,`A safe first step': Design and evaluation of an emotionally expressive AI virtual patient for clinical simulation in speech-language pathology training,'' \emph{Research Square}, 2026, doi: 10.21203/rs.3.rs-8588902/v1.
+\bibitem{defossez2024} A. D\'efossez \emph{et al.}, ``Moshi: A speech-text foundation model for real-time dialogue,'' arXiv:2410.00037, 2024.
+\bibitem{geminilive} Google, ``Gemini Live API,'' Gemini API documentation. [Online]. Available: \url{https://ai.google.dev/gemini-api/docs/live}
+\bibitem{gonzalezfranco2020} M. Gonzalez-Franco \emph{et al.}, ``The Rocketbox library and the utility of freely available rigged avatars,'' \emph{Front. Virtual Real.}, vol. 1, art. 561558, 2020.
+\bibitem{dejong2009} N. H. de Jong and T. Wempe, ``Praat script to detect syllable nuclei and measure speech rate automatically,'' \emph{Behav. Res. Methods}, vol. 41, no. 2, pp. 385--390, 2009.
+\bibitem{ekman1978} P. Ekman and W. V. Friesen, \emph{Facial Action Coding System}. Palo Alto, CA, USA: Consulting Psychologists Press, 1978.
+\bibitem{lugaresi2019} C. Lugaresi \emph{et al.}, ``MediaPipe: A framework for building perception pipelines,'' arXiv:1906.08172, 2019.
+\bibitem{mollahosseini2019} A. Mollahosseini, B. Hasani, and M. H. Mahoor, ``AffectNet: A database for facial expression, valence, and arousal computing in the wild,'' \emph{IEEE Trans. Affect. Comput.}, vol. 10, no. 1, pp. 18--31, 2019.
+\bibitem{livingstone2018} S. R. Livingstone and F. A. Russo, ``The Ryerson Audio-Visual Database of Emotional Speech and Song (RAVDESS): A dynamic, multimodal set of facial and vocal expressions in North American English,'' \emph{PLoS ONE}, vol. 13, no. 5, e0196391, 2018.
+\bibitem{egan2014} G. Egan, \emph{The Skilled Helper: A Problem-Management and Opportunity-Development Approach to Helping}, 10th ed. Belmont, CA, USA: Brooks/Cole, 2014.
+\bibitem{kagan1998} A. Kagan, ``Supported conversation for adults with aphasia: Methods and resources for training conversation partners,'' \emph{Aphasiology}, vol. 12, no. 9, pp. 816--830, 1998.
+\bibitem{simmonsmackie2010} N. Simmons-Mackie, A. Raymer, E. Armstrong, A. Holland, and L. R. Cherney, ``Communication partner training in aphasia: A systematic review,'' \emph{Arch. Phys. Med. Rehabil.}, vol. 91, no. 12, pp. 1814--1837, 2010.
+\bibitem{cooke2006} M. Cooke, J. Barker, S. Cunningham, and X. Shao, ``An audio-visual corpus for speech perception and automatic speech recognition,'' \emph{J. Acoust. Soc. Am.}, vol. 120, no. 5, pp. 2421--2424, 2006.
+\bibitem{stivers2009} T. Stivers \emph{et al.}, ``Universals and cultural variation in turn-taking in conversation,'' \emph{Proc. Natl. Acad. Sci. USA}, vol. 106, no. 26, pp. 10587--10592, 2009.
+\end{thebibliography}
+
+\end{document}

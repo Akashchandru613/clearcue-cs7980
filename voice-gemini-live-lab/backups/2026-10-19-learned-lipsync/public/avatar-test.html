@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Avatar 3D test bench</title>
+    <script type="importmap">
+      { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+    </script>
+    <style>
+      html, body { margin: 0; height: 100%; background: #1b1f23; }
+      #stage { position: fixed; inset: 0; }
+      #label { position: fixed; left: 10px; top: 10px; color: #fff; font: 600 15px system-ui, sans-serif; background: rgba(0, 0, 0, 0.55); padding: 5px 10px; border-radius: 6px; }
+      .avatar3d-canvas { width: 100%; height: 100%; display: block; }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="label"></div>
+    <script type="module">
+      import { Avatar3D, CHARACTERS, DEFAULT_TUNING_3D } from '/js/avatar3d.js';
+
+      // Test bench used by scripts/visual-test.mjs (and handy by hand):
+      //   /avatar-test.html?character=maria&framing=closeup&still
+      const params = new URLSearchParams(location.search);
+      const tuning = structuredClone(DEFAULT_TUNING_3D);
+      if (params.get('framing')) tuning.framing = params.get('framing');
+      const avatar = new Avatar3D(document.getElementById('stage'), tuning, { preserveDrawingBuffer: true, still: params.has('still') });
+      const label = (t) => (document.getElementById('label').textContent = t);
+
+      window.avatarTest = {
+        avatar,
+        ready: false,
+        error: null,
+        info: () => avatar.info(),
+        label,
+        emotion(code, intensity = 1, text) {
+          avatar.manualWeights = null;
+          avatar.forcedVisemes = null;
+          avatar.motion = null;
+          avatar.setEmotion(code, intensity);
+          avatar.settle();
+          label(text ?? `emotion ${code}`);
+          return code;
+        },
+        weights(w, text) {
+          avatar.manualWeights = w;
+          avatar.settle();
+          label(text ?? Object.keys(w).join(', '));
+        },
+        viseme(name, amount = 1) {
+          avatar.manualWeights = null;
+          avatar.setEmotion(0);
+          avatar.forcedVisemes = { [name]: amount };
+          avatar.settle();
+          label(`viseme ${name}`);
+        },
+        motion(code, p, text) {
+          avatar.forcedVisemes = null;
+          avatar.setEmotion(0);
+          avatar.motionAt(code, p);
+          label(text ?? `motion ${code} @ ${p}`);
+        },
+        framing(name) {
+          avatar.setTuning({ ...avatar.tuning, framing: name });
+          avatar.settle();
+        },
+        async photo(url, options = {}) {
+          const { buildFaceFromPhoto } = await import('/js/face-transfer.js');
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          const t0 = performance.now();
+          const { report } = await buildFaceFromPhoto(avatar, img, { ...options, onProgress: (m) => console.log('[photo]', m) });
+          avatar.settle();
+          label(`face from ${url.split('/').pop()}`);
+          return { ...report, ms: Math.round(performance.now() - t0) };
+        },
+        async resetFace() {
+          const { resetFace } = await import('/js/face-transfer.js');
+          resetFace(avatar);
+          avatar.settle();
+        },
+        /**
+         * Retargeting calibration: renders each mouth shape (ARKit names; "*" = left and
+         * right) at the given weights and measures the face with MediaPipe, so the
+         * learned human mouth motion can be mapped onto this face.
+         */
+        async shapeResponse(shapes, levels = [0, 0.3, 0.6]) {
+          await this.speakAndMeasure({ pcmBase64: '', sampleRate: 24000, text: '', fps: 25 }); // loads the face model
+          const lm = await this.makeLandmarker();
+          const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+          let ts = 1;
+          const measure = () => {
+            avatar.renderer.render(avatar.scene, avatar.camera);
+            const gl = avatar.renderer.getContext();
+            const w = gl.drawingBufferWidth;
+            const h = gl.drawingBufferHeight;
+            const px = new Uint8Array(w * h * 4);
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            const flipped = new Uint8ClampedArray(w * h * 4);
+            for (let y = 0; y < h; y++) flipped.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+            // a few frames of the same image let the tracker settle
+            let r;
+            for (let k = 0; k < 3; k++) r = lm.detectForVideo(new ImageData(flipped, w, h), (ts += 40));
+            if (!r.faceLandmarks?.length) return null;
+            const L = r.faceLandmarks[0];
+            const eyes = d(L[33], L[263]);
+            const bs = {};
+            for (const c of r.faceBlendshapes[0].categories) if (c.categoryName !== '_neutral') bs[c.categoryName] = c.score;
+            return { found: true, bs, mouth: { open: d(L[13], L[14]) / eyes, width: d(L[61], L[291]) / eyes, jaw: d(L[1], L[152]) / eyes } };
+          };
+          avatar.hidden = true;
+          avatar.forcedVisemes = null;
+          avatar.setEmotion(0);
+          const out = {};
+          for (const shape of shapes) {
+            out[shape] = [];
+            for (const level of levels) {
+              const names = shape.endsWith('*') ? [shape.slice(0, -1) + 'Left', shape.slice(0, -1) + 'Right'] : [shape];
+              avatar.manualWeights = Object.fromEntries(names.map((n) => [n, level]));
+              avatar.settle();
+              out[shape].push({ level, frame: measure() });
+            }
+          }
+          avatar.manualWeights = null;
+          avatar.hidden = false;
+          avatar.settle();
+          lm.close();
+          return out;
+        },
+        /**
+         * Lip-sync measurement: the avatar "says" 16-bit PCM audio with its transcript,
+         * stepped at 60 Hz through the real lip-sync timeline; every 1/fps s the face is
+         * measured with MediaPipe Face Landmarker (same output as scripts/face-measure.mjs).
+         */
+        async speakAndMeasure({ pcmBase64, sampleRate, text, fps = 25, mouth = 'learned', snapshots = [] }) {
+          avatar.tuning.lipSync.mouth = mouth;
+          const { LipSyncTimeline } = await import('/js/lipsync.js');
+          if (!this.landmarker) {
+            const mp = await import('/vendor/mediapipe/vision_bundle.mjs');
+            const fileset = await mp.FilesetResolver.forVisionTasks('/vendor/mediapipe/wasm');
+            // scripts/avatar-measure.mjs passes a local copy of the model; otherwise fetch it
+            const modelBytes = window.__faceModelB64
+              ? Uint8Array.from(atob(window.__faceModelB64), (c) => c.charCodeAt(0))
+              : new Uint8Array(await (await fetch('https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task')).arrayBuffer());
+            this.makeLandmarker = () =>
+              mp.FaceLandmarker.createFromOptions(fileset, {
+                baseOptions: { modelAssetBuffer: modelBytes.slice(), delegate: 'CPU' },
+                runningMode: 'VIDEO',
+                numFaces: 1,
+                outputFaceBlendshapes: true,
+              });
+            this.landmarker = true;
+          }
+          const tStart = performance.now();
+          const lm = await this.makeLandmarker();
+          const tModel = performance.now();
+          const bytes = Uint8Array.from(atob(pcmBase64), (c) => c.charCodeAt(0));
+          const view = new DataView(bytes.buffer);
+          const pcm = new Float32Array(bytes.length >> 1);
+          for (let i = 0; i < pcm.length; i++) pcm[i] = view.getInt16(i * 2, true) / 0x8000;
+          const tl = new LipSyncTimeline({ sampleRate });
+          tl.addText(text);
+          const chunk = Math.round(sampleRate * 0.16);
+          for (let i = 0; i < pcm.length; i += chunk) tl.push(pcm.subarray(i, i + chunk), i / sampleRate, sampleRate);
+          tl.endTurn();
+          const tAudio = performance.now();
+          let clock = 0;
+          avatar.setLipSync(tl, () => clock);
+          avatar.forcedVisemes = null;
+          avatar.manualWeights = null;
+          avatar.setEmotion(0);
+          avatar.paused = true;
+          avatar.hidden = true; // the page's own render loop stays idle while we step frames
+          const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+          const base = performance.now();
+          const frames = [];
+          const duration = pcm.length / sampleRate;
+          const ms = { update: 0, render: 0, detect: 0 };
+          for (let i = 0; i < Math.round(duration * fps); i++) {
+            const t = i / fps;
+            let t1 = performance.now();
+            while (clock < t - 1e-6) {
+              clock = Math.min(t, clock + 1 / 60);
+              avatar.update(base + clock * 1000, 1 / 60);
+            }
+            let t2 = performance.now();
+            avatar.renderer.render(avatar.scene, avatar.camera);
+            // read the frame straight from WebGL (canvas capture waits for throttled compositor frames in headless Chrome)
+            const gl = avatar.renderer.getContext();
+            const w = gl.drawingBufferWidth;
+            const h = gl.drawingBufferHeight;
+            const px = new Uint8Array(w * h * 4);
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            const flipped = new Uint8ClampedArray(w * h * 4);
+            for (let y = 0; y < h; y++) flipped.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+            let t3 = performance.now();
+            const image = new ImageData(flipped, w, h);
+            if (snapshots.some((s) => Math.abs(s - t) < 0.5 / fps)) {
+              const c = new OffscreenCanvas(w, h);
+              c.getContext('2d').putImageData(image, 0, 0);
+              const blob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+              const bytes = new Uint8Array(await blob.arrayBuffer());
+              let bin = '';
+              for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode(...bytes.subarray(k, k + 0x8000));
+              (this.shots ??= {})[t.toFixed(2)] = btoa(bin);
+            }
+            const r = lm.detectForVideo(image, Math.round(t * 1000) + 1);
+            ms.update += t2 - t1;
+            ms.render += t3 - t2;
+            ms.detect += performance.now() - t3;
+            if (!r.faceLandmarks?.length) {
+              frames.push({ t, found: false });
+              continue;
+            }
+            const L = r.faceLandmarks[0];
+            const eyes = d(L[33], L[263]);
+            const bs = {};
+            for (const c of r.faceBlendshapes[0].categories) if (c.categoryName !== '_neutral') bs[c.categoryName] = +c.score.toFixed(4);
+            frames.push({ t, found: true, bs, mouth: { open: +(d(L[13], L[14]) / eyes).toFixed(4), width: +(d(L[61], L[291]) / eyes).toFixed(4), jaw: +(d(L[1], L[152]) / eyes).toFixed(4), upper: +(d(L[0], L[13]) / eyes).toFixed(4), lower: +(d(L[14], L[17]) / eyes).toFixed(4) } });
+          }
+          const tFrames = performance.now();
+          lm.close();
+          avatar.setLipSync(null, null);
+          avatar.paused = false;
+          avatar.hidden = false;
+          avatar.settle();
+          const tEnd = performance.now();
+          const shots = this.shots ?? {};
+          this.shots = null;
+          return { fps, frames, shots, ms: { ...Object.fromEntries(Object.entries(ms).map(([k, v]) => [k, Math.round(v / Math.max(1, frames.length))])), model: Math.round(tModel - tStart), audio: Math.round(tAudio - tModel), frames: Math.round(tFrames - tAudio), settle: Math.round(tEnd - tFrames) } };
+        },
+      };
+
+      const character = CHARACTERS[params.get('character') || 'maria'];
+      try {
+        await avatar.load(params.get('glb') ? { kind: 'glb', url: params.get('glb') } : character);
+        avatar.settle();
+        label(character?.label ?? 'model');
+        window.avatarTest.ready = true;
+      } catch (err) {
+        console.error(err);
+        window.avatarTest.error = String(err?.stack || err);
+      }
+    </script>
+  </body>
+</html>

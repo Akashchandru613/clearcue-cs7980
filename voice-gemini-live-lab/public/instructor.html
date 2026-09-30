@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Class and Grading</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23246b8f'/%3E%3Ctext x='16' y='22' font-family='system-ui' font-size='17' font-weight='700' fill='white' text-anchor='middle'%3EV%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body class="instructor">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">V</div>
+        <div>
+          <h1>Class and grading</h1>
+          <p class="sub">VoViPa · students' sessions, the AI's analysis and your grades</p>
+        </div>
+      </div>
+      <nav class="student-nav" aria-label="Class">
+        <button type="button" data-view="submissions" aria-pressed="true">Submissions</button>
+        <button type="button" data-view="students" aria-pressed="false">Students</button>
+        <button type="button" data-view="assignments" aria-pressed="false">Assignments</button>
+      </nav>
+      <div class="top-status">
+        <a class="badge badge-link" id="labLink" href="/">Open the lab</a>
+      </div>
+    </header>
+    <main class="class-main" id="classMain" aria-live="polite"></main>
+    <script type="module" src="js/instructor.js"></script>
+  </body>
+</html>

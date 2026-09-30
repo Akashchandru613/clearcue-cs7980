@@ -1,0 +1,196 @@
+{
+ "voice": "Gacrux",
+ "model": "gemini-3.8-live",
+ "recorded": "2026-10-16",
+ "note": "Recorded through the local relay; times are seconds after the first audio chunk arrived.",
+ "text": "Hello, my name is Maria. Some days, finding the right word is a bit of a puzzle.",
+ "sampleRate": 24000,
+ "chunks": [
+  {
+   "at": 0,
+   "samples": 1
+  },
+  {
+   "at": 0.039,
+   "samples": 3600
+  },
+  {
+   "at": 0.09,
+   "samples": 3840
+  },
+  {
+   "at": 0.25,
+   "samples": 3840
+  },
+  {
+   "at": 0.417,
+   "samples": 3840
+  },
+  {
+   "at": 0.571,
+   "samples": 3840
+  },
+  {
+   "at": 0.752,
+   "samples": 3840
+  },
+  {
+   "at": 0.89,
+   "samples": 3840
+  },
+  {
+   "at": 1.049,
+   "samples": 3840
+  },
+  {
+   "at": 1.276,
+   "samples": 3840
+  },
+  {
+   "at": 1.369,
+   "samples": 3840
+  },
+  {
+   "at": 1.53,
+   "samples": 3840
+  },
+  {
+   "at": 1.681,
+   "samples": 960
+  },
+  {
+   "at": 1.802,
+   "samples": 4800
+  },
+  {
+   "at": 1.936,
+   "samples": 3840
+  },
+  {
+   "at": 2.09,
+   "samples": 3840
+  },
+  {
+   "at": 2.325,
+   "samples": 3840
+  },
+  {
+   "at": 2.409,
+   "samples": 3840
+  },
+  {
+   "at": 2.569,
+   "samples": 3840
+  },
+  {
+   "at": 2.732,
+   "samples": 3840
+  },
+  {
+   "at": 2.89,
+   "samples": 3840
+  },
+  {
+   "at": 3.049,
+   "samples": 3840
+  },
+  {
+   "at": 3.209,
+   "samples": 3840
+  },
+  {
+   "at": 3.373,
+   "samples": 3840
+  },
+  {
+   "at": 3.528,
+   "samples": 3840
+  },
+  {
+   "at": 3.682,
+   "samples": 960
+  },
+  {
+   "at": 3.734,
+   "samples": 4800
+  },
+  {
+   "at": 3.929,
+   "samples": 3840
+  },
+  {
+   "at": 4.09,
+   "samples": 3840
+  },
+  {
+   "at": 4.249,
+   "samples": 3840
+  },
+  {
+   "at": 4.422,
+   "samples": 3840
+  },
+  {
+   "at": 4.572,
+   "samples": 3840
+  },
+  {
+   "at": 4.737,
+   "samples": 5760
+  },
+  {
+   "at": 4.969,
+   "samples": 3840
+  },
+  {
+   "at": 5.13,
+   "samples": 3840
+  },
+  {
+   "at": 5.291,
+   "samples": 3840
+  },
+  {
+   "at": 5.471,
+   "samples": 3840
+  },
+  {
+   "at": 5.61,
+   "samples": 3840
+  },
+  {
+   "at": 5.769,
+   "samples": 3840
+  },
+  {
+   "at": 5.996,
+   "samples": 960
+  }
+ ],
+ "transcript": [
+  {
+   "at": 0,
+   "text": "Hello, my name "
+  },
+  {
+   "at": 0.752,
+   "text": "is Maria."
+  },
+  {
+   "at": 1.802,
+   "text": " Some days,"
+  },
+  {
+   "at": 2.732,
+   "text": " finding the right"
+  },
+  {
+   "at": 3.734,
+   "text": " word is a bit"
+  },
+  {
+   "at": 4.737,
+   "text": " of a puzzle."
+  }
+ ]
+}

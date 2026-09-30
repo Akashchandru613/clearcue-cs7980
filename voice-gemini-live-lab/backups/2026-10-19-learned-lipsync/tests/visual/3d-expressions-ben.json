@@ -1,0 +1,62 @@
+{
+ "title": "3D expressions \u00b7 ben",
+ "url": "/avatar-test.html?character=ben&still&framing=closeup",
+ "width": 520,
+ "height": 600,
+ "sheet": {
+  "columns": 5,
+  "tile": 280
+ },
+ "steps": [
+  {
+   "name": "e0",
+   "eval": "avatarTest.emotion(0, 1, '0 Neutral')",
+   "wait": 300
+  },
+  {
+   "name": "e1",
+   "eval": "avatarTest.emotion(1, 1, '1 Discomfort')",
+   "wait": 300
+  },
+  {
+   "name": "e2",
+   "eval": "avatarTest.emotion(2, 1, '2 Positive')",
+   "wait": 300
+  },
+  {
+   "name": "e3",
+   "eval": "avatarTest.emotion(3, 1, '3 Pain')",
+   "wait": 300
+  },
+  {
+   "name": "e4",
+   "eval": "avatarTest.emotion(4, 1, '4 Sadness')",
+   "wait": 300
+  },
+  {
+   "name": "e5",
+   "eval": "avatarTest.emotion(5, 1, '5 Anger')",
+   "wait": 300
+  },
+  {
+   "name": "e6",
+   "eval": "avatarTest.emotion(6, 1, '6 Speech frustration')",
+   "wait": 300
+  },
+  {
+   "name": "e7",
+   "eval": "avatarTest.emotion(7, 1, '7 Processing')",
+   "wait": 300
+  },
+  {
+   "name": "e8",
+   "eval": "avatarTest.emotion(8, 1, '8 Apologetic grimace')",
+   "wait": 300
+  },
+  {
+   "name": "e9",
+   "eval": "avatarTest.emotion(9, 1, '9 Crying frustration')",
+   "wait": 300
+  }
+ ]
+}
