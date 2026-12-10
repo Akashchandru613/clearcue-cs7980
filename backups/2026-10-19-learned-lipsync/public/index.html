@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VOICE Live Lab</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23246b8f'/%3E%3Ctext x='16' y='22' font-family='system-ui' font-size='17' font-weight='700' fill='white' text-anchor='middle'%3EV%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="importmap">
+      { "imports": { "three": "/vendor/three/build/three.module.js", "three/addons/": "/vendor/three/examples/jsm/" } }
+    </script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">V</div>
+        <div>
+          <h1>VOICE Live Lab</h1>
+          <p class="sub">Gemini 3.8 Live · virtual-patient sandbox</p>
+        </div>
+      </div>
+      <div class="top-status">
+        <span class="badge" id="keyBadge" data-tone="idle">Checking server…</span>
+        <span class="badge" id="connBadge" data-tone="idle">Offline</span>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-col" aria-label="Simulation">
+        <div class="stage" id="stage">
+          <div id="avatar3d" class="avatar-layer avatar3d-layer" hidden></div>
+          <div id="localAvatar" class="avatar-layer" hidden></div>
+          <div id="avatarLoading" class="avatar-loading" role="status" hidden></div>
+          <video id="avatarVideo" class="avatar-layer avatar-video" playsinline hidden></video>
+          <div id="videoPlaceholder" class="video-placeholder" hidden>
+            <strong>Gemini Live Avatar</strong>
+            <span>Video from the model appears here once the session starts.</span>
+          </div>
+          <div id="stimulus" class="stimulus" hidden></div>
+          <video id="cameraPreview" class="camera-pip" muted playsinline hidden></video>
+          <div class="stage-top">
+            <span class="pill" id="statePill" data-state="idle">Idle</span>
+            <span class="stage-name" id="stageName"></span>
+            <span class="stage-timer" id="stageTimer">00:00</span>
+          </div>
+          <div class="stage-codes" id="stageCodes">emotion 0 · motion 0</div>
+          <div class="stage-notice" id="stageNotice" hidden></div>
+        </div>
+
+        <div class="controls">
+          <button id="startBtn" class="btn primary" type="button">Start session</button>
+          <button id="stopBtn" class="btn" type="button" disabled>End session</button>
+          <button id="muteBtn" class="btn" type="button" disabled aria-pressed="false">Mute mic</button>
+          <button id="pttBtn" class="btn ptt" type="button" disabled hidden>Hold to talk (R)</button>
+          <div class="mic">
+            <span class="mic-label" id="micLabel">Mic off</span>
+            <div class="meter" aria-hidden="true"><div id="micMeter"></div></div>
+          </div>
+        </div>
+
+        <form class="text-input" id="textForm">
+          <input id="textInput" placeholder="…or type to the patient" autocomplete="off" disabled />
+          <button class="btn" id="sendTextBtn" type="submit" disabled>Send</button>
+        </form>
+
+        <div class="transcript" id="transcript" aria-live="polite">
+          <p class="empty">The transcript appears here. Use headphones so the patient does not hear itself.</p>
+        </div>
+      </section>
+
+      <aside class="panel-col" aria-label="Configuration">
+        <nav class="tabs" role="tablist">
+          <button role="tab" type="button" data-tab="patient" aria-selected="true">Patient</button>
+          <button role="tab" type="button" data-tab="avatar" aria-selected="false">Avatar</button>
+          <button role="tab" type="button" data-tab="session" aria-selected="false">Session</button>
+          <button role="tab" type="button" data-tab="task" aria-selected="false">Task</button>
+          <button role="tab" type="button" data-tab="evidence" aria-selected="false">Evidence</button>
+        </nav>
+        <div class="restart-note" id="restartNote" hidden>Setup changed. It applies when you start the next session.</div>
+        <div class="panel" data-panel="patient" id="panel-patient"></div>
+        <div class="panel" data-panel="avatar" id="panel-avatar" hidden></div>
+        <div class="panel" data-panel="session" id="panel-session" hidden></div>
+        <div class="panel" data-panel="task" id="panel-task" hidden></div>
+        <div class="panel" data-panel="evidence" id="panel-evidence" hidden></div>
+      </aside>
+    </main>
+
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
