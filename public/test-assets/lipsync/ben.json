@@ -1,0 +1,200 @@
+{
+ "voice": "Charon",
+ "model": "gemini-3.8-live",
+ "recorded": "2026-10-16",
+ "note": "Recorded through the local relay; times are seconds after the first audio chunk arrived.",
+ "text": "My name is Ben. Before the stroke, I worked as a bus driver for twenty years.",
+ "sampleRate": 24000,
+ "chunks": [
+  {
+   "at": 0,
+   "samples": 1
+  },
+  {
+   "at": 0.036,
+   "samples": 2400
+  },
+  {
+   "at": 0.07,
+   "samples": 3840
+  },
+  {
+   "at": 0.205,
+   "samples": 3840
+  },
+  {
+   "at": 0.361,
+   "samples": 3840
+  },
+  {
+   "at": 0.52,
+   "samples": 3840
+  },
+  {
+   "at": 0.671,
+   "samples": 960
+  },
+  {
+   "at": 0.723,
+   "samples": 3840
+  },
+  {
+   "at": 0.881,
+   "samples": 3840
+  },
+  {
+   "at": 1.04,
+   "samples": 3840
+  },
+  {
+   "at": 1.203,
+   "samples": 3840
+  },
+  {
+   "at": 1.36,
+   "samples": 3840
+  },
+  {
+   "at": 1.554,
+   "samples": 3840
+  },
+  {
+   "at": 1.671,
+   "samples": 960
+  },
+  {
+   "at": 1.727,
+   "samples": 4800
+  },
+  {
+   "at": 1.921,
+   "samples": 3840
+  },
+  {
+   "at": 2.08,
+   "samples": 3840
+  },
+  {
+   "at": 2.245,
+   "samples": 3840
+  },
+  {
+   "at": 2.401,
+   "samples": 3840
+  },
+  {
+   "at": 2.602,
+   "samples": 3840
+  },
+  {
+   "at": 2.724,
+   "samples": 4800
+  },
+  {
+   "at": 2.922,
+   "samples": 3840
+  },
+  {
+   "at": 3.126,
+   "samples": 3840
+  },
+  {
+   "at": 3.24,
+   "samples": 3840
+  },
+  {
+   "at": 3.401,
+   "samples": 3840
+  },
+  {
+   "at": 3.649,
+   "samples": 3840
+  },
+  {
+   "at": 3.72,
+   "samples": 3840
+  },
+  {
+   "at": 3.881,
+   "samples": 3840
+  },
+  {
+   "at": 4.044,
+   "samples": 3840
+  },
+  {
+   "at": 4.201,
+   "samples": 3840
+  },
+  {
+   "at": 4.361,
+   "samples": 3840
+  },
+  {
+   "at": 4.52,
+   "samples": 3840
+  },
+  {
+   "at": 4.697,
+   "samples": 960
+  },
+  {
+   "at": 4.724,
+   "samples": 4800
+  },
+  {
+   "at": 4.92,
+   "samples": 3840
+  },
+  {
+   "at": 5.082,
+   "samples": 3840
+  },
+  {
+   "at": 5.239,
+   "samples": 3840
+  },
+  {
+   "at": 5.402,
+   "samples": 3840
+  },
+  {
+   "at": 5.565,
+   "samples": 3840
+  },
+  {
+   "at": 5.747,
+   "samples": 5760
+  },
+  {
+   "at": 5.962,
+   "samples": 3840
+  },
+  {
+   "at": 6.112,
+   "samples": 1920
+  }
+ ],
+ "transcript": [
+  {
+   "at": 1.727,
+   "text": "My name is Ben."
+  },
+  {
+   "at": 2.724,
+   "text": " Before the stroke,"
+  },
+  {
+   "at": 3.72,
+   "text": " I worked"
+  },
+  {
+   "at": 4.724,
+   "text": " as a bus driver for"
+  },
+  {
+   "at": 5.747,
+   "text": " twenty years."
+  }
+ ]
+}
