@@ -1,0 +1,13 @@
+node_modules
+.env
+.env.*
+!.env.example
+recordings
+test-output
+.cache
+backups
+tests
+scripts
+docs
+README.md
+.DS_Store
