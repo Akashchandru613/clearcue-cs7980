@@ -13,4 +13,5 @@ backups/
 tests/
 docs/
 README.md
+clearcue/
 .DS_Store
