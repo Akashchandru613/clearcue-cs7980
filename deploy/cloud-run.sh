@@ -16,15 +16,25 @@ EMBED_ORIGINS="${EMBED_ORIGINS:-https://www.voice-sim.org https://voice-sim.org}
 echo "== Project ${PROJECT}, region ${REGION}, service ${SERVICE}"
 gcloud config set project "$PROJECT" >/dev/null
 echo "== Turning on the services it needs (Cloud Run, Cloud Build, Artifact Registry, Vertex AI)…"
-gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com aiplatform.googleapis.com storage.googleapis.com
+gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com aiplatform.googleapis.com storage.googleapis.com \
+  || echo "   (could not turn them on from this account: fine if the project owner already did; continuing)"
 
-echo "== Recordings bucket gs://${BUCKET} (private)"
-if ! gcloud storage buckets describe "gs://${BUCKET}" >/dev/null 2>&1; then
-  gcloud storage buckets create "gs://${BUCKET}" --location="$REGION" --uniform-bucket-level-access --public-access-prevention
-fi
 NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
 SA="${NUMBER}-compute@developer.gserviceaccount.com" # the account the service runs as
-gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" --member="serviceAccount:${SA}" --role=roles/storage.objectAdmin >/dev/null
+# BUCKET=none: no bucket; recordings and the class stay inside the running service and are lost when it restarts
+if [ "$BUCKET" != "none" ]; then
+  echo "== Recordings bucket gs://${BUCKET} (private)"
+  if ! gcloud storage buckets describe "gs://${BUCKET}" >/dev/null 2>&1; then
+    if ! gcloud storage buckets create "gs://${BUCKET}" --location="$REGION" --uniform-bucket-level-access --public-access-prevention; then
+      echo "   (could not create the bucket from this account: recordings will stay inside the service instead)"
+      BUCKET=none
+    fi
+  fi
+fi
+if [ "$BUCKET" != "none" ]; then
+  gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" --member="serviceAccount:${SA}" --role=roles/storage.objectAdmin >/dev/null \
+    || echo "   (could not let the service write to the bucket: ask the project owner for Storage Admin on gs://${BUCKET})"
+fi
 
 # settings already on the service (a re-deploy keeps them); empty on the first deploy
 current() {
@@ -52,15 +62,21 @@ ADMIN_KEY="$(current ADMIN_KEY)"
 ADMIN_KEY="${ADMIN_KEY:-$(openssl rand -hex 16)}" # staff only: lists every student's recordings
 if [ -z "$GOOGLE_CLOUD_API_KEY" ]; then
   echo "== No Google Cloud key: letting the service's own account use Vertex AI"
-  gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:${SA}" --role=roles/aiplatform.user --condition=None >/dev/null
+  gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:${SA}" --role=roles/aiplatform.user --condition=None >/dev/null \
+    || echo "   (could not grant it from this account: if Maria cannot connect, ask the project owner to give ${SA} the Vertex AI User role)"
 fi
 
 ENV="^@^GOOGLE_CLOUD_PROJECT=${PROJECT}@GOOGLE_CLOUD_LOCATION=${REGION}@LIVE_MODEL=gemini-3.8-live@FEEDBACK_MODEL=gemini-3.8-flash"
 ENV+="@VIDU_HOST=api.vidu.com@VIDU_API_KEY=${VIDU_API_KEY}@ACCESS_KEY=${ACCESS_KEY}@EMBED_ORIGINS=${EMBED_ORIGINS}"
-# each 2-second piece is its own file in the bucket (no staging in /tmp, which is memory on Cloud Run)
-ENV+="@RECORDINGS_DIR=/recordings@RECORDINGS_CHUNKED=1@ADMIN_KEY=${ADMIN_KEY}"
-# the class (roster, assignments, graded sessions): a folder in the same bucket, so it survives restarts
-ENV+="@CLASSROOM_DIR=/recordings/classroom"
+ENV+="@ADMIN_KEY=${ADMIN_KEY}"
+VOLUME=()
+if [ "$BUCKET" != "none" ]; then
+  # each 2-second piece is its own file in the bucket (no staging in /tmp, which is memory on Cloud Run)
+  ENV+="@RECORDINGS_DIR=/recordings@RECORDINGS_CHUNKED=1"
+  # the class (roster, assignments, graded sessions): a folder in the same bucket, so it survives restarts
+  ENV+="@CLASSROOM_DIR=/recordings/classroom"
+  VOLUME=(--add-volume "name=recordings,type=cloud-storage,bucket=${BUCKET}" --add-volume-mount "volume=recordings,mount-path=/recordings")
+fi
 [ -n "$GOOGLE_CLOUD_API_KEY" ] && ENV+="@GOOGLE_CLOUD_API_KEY=${GOOGLE_CLOUD_API_KEY}"
 [ -n "$LIVEAVATAR_API_KEY" ] && ENV+="@LIVEAVATAR_API_KEY=${LIVEAVATAR_API_KEY}"
 
@@ -71,7 +87,7 @@ echo "== Building and deploying (about 3–5 minutes the first time)…"
 gcloud run deploy "$SERVICE" --source . --region "$REGION" \
   --allow-unauthenticated --max-instances 1 --concurrency 20 --timeout 3600 --memory 1Gi --cpu 1 \
   --execution-environment gen2 --session-affinity \
-  --add-volume "name=recordings,type=cloud-storage,bucket=${BUCKET}" --add-volume-mount "volume=recordings,mount-path=/recordings" \
+  ${VOLUME[@]+"${VOLUME[@]}"} \
   --set-env-vars "$ENV" --quiet
 
 URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
