@@ -124,10 +124,15 @@ const state = loadState();
 //   ?embed=1&patient=maria&avatar=vidu|3d|2d&task=naming|completion&record=0|1&feedback=0|1&emotion=0|1|live&movement=0|1|live&key=…
 const EMBED = new URLSearchParams(location.search);
 const embedMode = EMBED.get('embed') === '1';
+// the patient and avatar can come from the link in the full app too (…&patient=maria&avatar=vidu): a hosted demo
+// link opens on the right patient, whatever this browser used last
+if (state.profiles[EMBED.get('patient')]) state.profileId = EMBED.get('patient');
+const linkAvatar = { '2d': 'local' }[EMBED.get('avatar')] ?? EMBED.get('avatar');
+if (['3d', 'local', 'vidu', 'heygen', 'live'].includes(linkAvatar)) {
+  state.session.avatarMode = linkAvatar;
+  if (linkAvatar === 'vidu') state.session.stageShape = 'wide'; // the photo of her at the table is landscape
+}
 if (embedMode) {
-  if (state.profiles[EMBED.get('patient')]) state.profileId = EMBED.get('patient');
-  const avatar = { '2d': 'local' }[EMBED.get('avatar')] ?? EMBED.get('avatar');
-  if (['3d', 'local', 'vidu', 'heygen', 'live'].includes(avatar)) state.session.avatarMode = avatar;
   if (TASKS.some((t) => t.id === EMBED.get('task'))) state.taskId = EMBED.get('task');
   if (EMBED.has('record')) state.session.record = EMBED.get('record') !== '0';
   if (EMBED.has('feedback')) state.session.coach.pace = state.session.coach.face = state.session.coach.expression = state.session.coach.movement = EMBED.get('feedback') !== '0';
@@ -699,6 +704,10 @@ async function startSession() {
   if (rt.active || rt.connecting) return;
   const s = state.session;
   const b = rt.config?.backends ?? {};
+  if (rt.config?.needsKey) {
+    notice(typeof rt.config.needsKey === 'string' ? rt.config.needsKey : 'This copy of the lab needs its access key: open it with the full link (…?key=…).', 'danger');
+    return;
+  }
   if (!b[s.backend]) {
     notice(
       s.backend === 'gemini'
@@ -4722,6 +4731,15 @@ evidence.addEventListener('event', (e) => {
 async function loadConfig() {
   try {
     const res = await fetch('/api/config');
+    if (res.status === 401) {
+      // a hosted copy opened without its key (…?key=…): say so, instead of blaming a missing API key at Start
+      const why = (await res.json().catch(() => ({}))).error;
+      rt.config = { backends: { gemini: false, vertex: false }, needsKey: why || true };
+      els.keyBadge.textContent = 'Access key needed';
+      els.keyBadge.dataset.tone = 'danger';
+      notice(why || 'This copy of the lab needs its access key: open it with the full link (…?key=…).', 'danger');
+      return;
+    }
     rt.config = await res.json();
   } catch {
     rt.config = { backends: { gemini: false, vertex: false } };

@@ -93,7 +93,7 @@ gcloud run deploy "$SERVICE" --source . --region "$REGION" \
 URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
 LINK="${URL}/?embed=1&patient=maria&avatar=vidu&task=naming&key=${ACCESS_KEY}"
 {
-  echo "Lab (full app):     ${URL}/?key=${ACCESS_KEY}"
+  echo "Lab (full app):     ${URL}/?patient=maria&avatar=vidu&key=${ACCESS_KEY}"
   echo "Embed link (VOICE): ${LINK}"
   echo "Test host page:     ${URL}/embed-test.html?avatar=vidu&key=${ACCESS_KEY}"
   echo "Staff: all recordings: ${URL}/api/recordings?key=${ACCESS_KEY}&admin=${ADMIN_KEY}"
