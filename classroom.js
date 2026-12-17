@@ -130,14 +130,19 @@ export function classroomApi(dir, { isInstructor = () => false, analyze = null, 
 
   /** The setup an instructor sends, kept to the fields the student's page uses. */
   function cleanSetup(setup = {}) {
+    const taskOk = (id) => /^[a-z0-9_-]{1,40}$/.test(String(id ?? ''));
+    const taskIds = [...new Set((Array.isArray(setup.taskIds) ? setup.taskIds : [setup.taskId]).filter(taskOk))].slice(0, 10);
+    if (!taskIds.length) taskIds.push('conversation');
     const profile = setup.profile && typeof setup.profile === 'object' && !Array.isArray(setup.profile) ? setup.profile : null;
     if (!profile || !/^[A-Za-z0-9_-]{1,40}$/.test(String(profile.id ?? ''))) throw Object.assign(new Error('The assignment needs a patient'), { status: 400 });
     if (JSON.stringify(profile).length > 96 * 1024) throw Object.assign(new Error('The patient profile is too large'), { status: 413 });
     const coach = setup.coach ?? {};
     return {
       profile,
-      avatarMode: AVATAR_MODES.includes(setup.avatarMode) ? setup.avatarMode : '3d',
-      taskId: /^[a-z0-9_-]{1,40}$/.test(String(setup.taskId ?? '')) ? setup.taskId : 'conversation',
+      avatarMode: 'vidu', // the only avatar now (AVATAR_MODES: what older assignments may hold)
+      // the session's tasks, done one after another (taskId: the first, for pages made before there could be several)
+      taskIds,
+      taskId: taskIds[0],
       backend: ['gemini', 'vertex'].includes(setup.backend) ? setup.backend : null,
       model: /^[a-z0-9][a-z0-9.-]{2,80}$/.test(String(setup.model ?? '')) ? setup.model : null,
       coach: { pace: coach.pace !== false, face: coach.face !== false },

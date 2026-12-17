@@ -1,6 +1,6 @@
 # Vidu S2 object interaction: why pick-ups failed, and what fixed them
 
-Bench study in the VOICE Live Lab (`scripts/vidu-bench/`), 19–23 Nov 2026.
+Bench study in the VOICE Live Lab (`voice-gemini-live-lab/scripts/vidu-bench/`), 19–23 Nov 2026.
 
 ## Problem
 
@@ -93,48 +93,3 @@ Neither change has been checked on Vidu yet.
 - **Slower reaching:** the "three slow steps" option is implemented but untested on Vidu.
 - **Put-back position:** text can't pin it exactly, so the cup sometimes lands off its spot.
 - **Duplicate cups:** Vidu sometimes redraws the cup at its original place when it's set down nearby (1 of 3 cycles in C).
-
-## Round 4: every object, and a reset after each action (30 Nov)
-
-Two scripted sessions, the app's own texts (`vidu-bench/run.mjs --condition F`), 168 + 78 credits.
-
-**Text changes tried first:**
-- the object is lifted straight up and kept right above its own spot, then lowered straight back onto it;
-- no more dragging far objects closer (a moved object is what made Vidu redraw the original);
-- a tissue is the one sticking up out of the box, with the next one showing in its place;
-- something lying under another thing (the brochure under the folder) slides out and back under, instead of going straight up through it.
-
-**Session 1, nine objects, one after another:**
-
-| Object | Result |
-|---|---|
-| Paper cup | ✅ real cup, one cup; ⚠️ lifted to head height, set down a little off its spot, in front of the stethoscope |
-| Pen | ✅ real pen, back on the clipboard |
-| Hand sanitizer | ❌ a second bottle stayed on the table while she held one (2 of 2 rounds now) |
-| Tissue | ✅ leaned across and pulled out the tissue; ❌ then froze holding it up for ~30 s |
-| Clipboard | ❌ not done: still frozen with the tissue |
-| Stethoscope | ❌ the tissue in her hand turned into a stethoscope; the real one stayed on the table |
-| Pen holder | ❌ the stethoscope turned into a pen; she never reached the holder |
-| Folder, brochure | ❌ a new folder and a new brochure appeared at the clipboard's place; the real ones never moved; a second sanitizer bottle appeared too |
-
-**What changed in the app:** after each hand action, once its movement and put-back are over (13 s after the text), she goes back to the starting picture's pose (`baseline_reset`, type 15), and the next action and the 0–9 codes wait for it (`vidu.js` `RESET_AFTER_MS`). The reset waits for the end of a reply, as it closes her mouth.
-
-**Session 2, with the reset (tissue, cup, pen, clipboard):**
-
-| Object | Result |
-|---|---|
-| Tissue | ❌ a second tissue box appeared under her good hand, where the cup stands |
-| Paper cup | ✅ real cup, one cup, back on its spot; ⚠️ still lifted to head height |
-| Pen | ✅ real pen, back on the clipboard |
-| Clipboard | ✅ real clipboard, its spot empty while held, put back |
-| Reset | ✅ back at rest after every action: no more freezing, and nothing turned into the next object |
-
-## Conclusions
-
-- **Reliable on Vidu:** the paper cup, the pen and the clipboard. These are the objects near the middle of the picture, on the table's front half.
-- **Not reliable:**
-  - the tissue box, at the far end of her weak side: either she reaches it and freezes, or Vidu invents a second box;
-  - the objects at the picture's right-hand edge (hand sanitizer, pen holder, folder, brochure): Vidu doubles or invents them, and the sanitizer even doubled while nobody touched it.
-- **Words don't set how high she lifts.** "Only a few centimetres" still gave head height.
-- **The reset only fixes her pose.** It stops one stuck action from spoiling the next, but it doesn't remove an object Vidu has already invented.
-- **A real guarantee needs objects drawn by our own code.** With Vidu drawing them, a demo is safest with only the reliable objects ticked in the Avatar tab's "On the table" list, or with a new table picture: fewer objects, all near the middle and away from the picture's edges.

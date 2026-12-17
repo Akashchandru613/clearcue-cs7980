@@ -30,7 +30,7 @@ const REC = path.join(TMP, 'recordings');
 const mock = spawn(process.execPath, ['tests/mock-live-server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(MOCK) }, stdio: 'ignore' });
 const server = spawn(process.execPath, ['server.js'], {
   cwd: ROOT,
-  env: { ...process.env, PORT: String(PORT), GEMINI_API_KEY: 'mock', GEMINI_LIVE_WS_URL: `ws://127.0.0.1:${MOCK}/`, RECORDINGS_DIR: REC, CLASSROOM_DIR: CLASS, ANALYSIS_MOCK: '1', ACCESS_KEY: '', ADMIN_KEY: '' },
+  env: { ...process.env, PORT: String(PORT), GEMINI_API_KEY: 'mock', ENV_FILE: 'tests/no-such.env', TEST_AVATAR: 'local', GEMINI_LIVE_WS_URL: `ws://127.0.0.1:${MOCK}/`, RECORDINGS_DIR: REC, CLASSROOM_DIR: CLASS, ANALYSIS_MOCK: '1', ACCESS_KEY: '', ADMIN_KEY: '' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const serverLog = [];
@@ -64,7 +64,7 @@ const { DEFAULT_PROFILES } = await import('../../public/js/profiles.js');
 const { assignment } = await api('POST', '/api/class/assignments', {
   title: 'Week 3: object naming',
   instructions: 'Run the object-naming task with Maria. Cue before you give her a word.',
-  setup: { profile: DEFAULT_PROFILES.maria, avatarMode: 'local', taskId: 'naming', backend: 'gemini', coach: { pace: true, face: true } },
+  setup: { profile: DEFAULT_PROFILES.maria, avatarMode: 'vidu', taskIds: ['naming', 'completion'], taskId: 'naming', backend: 'gemini', coach: { pace: true, face: true } },
 });
 log('student and assignment created');
 
@@ -124,6 +124,8 @@ const studentView = {
   noTaskPicker: await ev(`!document.querySelector('#panel-task select')`),
   consentShown: await ev(`/Gemini AI reads a written record/.test(document.getElementById('panel-task').innerText)`),
   patientIsMaria: await ev(`window.voiceLab.state.profileId === 'maria'`),
+  bothTasksListed: await ev(`[...document.querySelectorAll('#panel-task .task-pick')].map((b) => b.textContent).join('|') === '1A · Object namingnext|2C · Sentence completionto do'`),
+  avatarIsVidu: await ev(`window.voiceLab.state.session.avatarMode === 'vidu'`),
 };
 log('student view:', JSON.stringify(studentView));
 await screenshot('student-briefing');
@@ -132,7 +134,8 @@ await screenshot('student-briefing');
 const started = await ev(`(async () => { document.getElementById('startBtn').click(); for (let i = 0; i < 100; i++) { await new Promise((r) => setTimeout(r, 200)); if (window.voiceLab.rt.active) return true; } return false; })()`, true);
 log('session active:', started);
 await waitFor(`!document.getElementById('recBadge').hidden`, 10000);
-await ev(`document.querySelector('#panel-task button')?.click()`, true); // Begin task
+const clickButton = (label) => ev(`(() => { const b = [...document.querySelectorAll('#panel-task button')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return Boolean(b); })()`, true);
+await clickButton('Begin task');
 await sleep(500);
 await ev(`(() => {
   const h = window.voiceLab.handleMessage;
@@ -145,6 +148,17 @@ const clickChip = (label) => ev(`(() => { const b = [...document.querySelectorAl
 const cued = await clickChip('Phonemic');
 const outcome = await clickChip('Correct after cue');
 log('cue and outcome logged:', cued, outcome);
+// the first task done: the second comes next
+await sleep(300);
+await clickButton('Complete task');
+await sleep(300);
+const nextTask = {
+  title: await ev(`[...document.querySelectorAll('#panel-task h3')].some((h) => h.textContent === 'Your tasks (1 of 2 done)')`),
+  rows: await ev(`[...document.querySelectorAll('#panel-task .task-pick')].map((b) => b.textContent).join('|') === '✓A · Object namingdone|2C · Sentence completionnext'`),
+  selected: await ev(`window.voiceLab.state.taskId === 'completion'`),
+};
+log('next task:', JSON.stringify(nextTask));
+await screenshot('student-next-task');
 await sleep(4000); // a few seconds of recording
 await screenshot('student-session');
 await ev(`document.getElementById('stopBtn').click()`, true);
@@ -198,9 +212,12 @@ const reviewPage = {
 };
 log('review page:', JSON.stringify(reviewPage));
 await screenshot('instructor-review');
-// release through the page's own form (the confirm dialog accepted)
-await ev(`window.confirm = () => true`);
+// release through the page's own form, answering its own question (a dialog in the page: no confirm())
+await ev(`window.confirm = () => { throw new Error('confirm() used'); }`);
 await ev(`(() => { document.querySelector('.grade-text').value = 'You gave Maria time and cued her well. Next time, give the phonemic cue a moment earlier.'; document.querySelector('.grade-score-input').value = '8.5'; [...document.querySelectorAll('.review-grade button')].find((b) => /Release/.test(b.textContent)).click(); })()`, true);
+const asked = await waitFor(`Boolean(document.querySelector('dialog.ask-dialog[open]')) && /Release this feedback and a score of 8.5/.test(document.querySelector('dialog.ask-dialog').textContent)`, 5000);
+await screenshot('instructor-release-question');
+await ev(`document.querySelector('dialog.ask-dialog .btn.primary').click()`, true);
 const releasedNote = await waitFor(`/Released to Ana Lopez/.test(document.body.innerText)`);
 await screenshot('instructor-released');
 await send('Page.navigate', { url: `${BASE}/instructor.html#submissions` }, sessionId);
@@ -209,9 +226,49 @@ await screenshot('instructor-submissions');
 await send('Page.navigate', { url: `${BASE}/instructor.html#students` }, sessionId);
 await waitFor(`/Ana Lopez/.test(document.body.innerText)`);
 await screenshot('instructor-students');
+// the Students page in the browser: add a student, a new link and Remove (each asked in the page, not with confirm())
+const clickBtn = (text) => ev(`(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(text)} && !x.disabled); b?.click(); return Boolean(b); })()`, true);
+const answer = async (label) => {
+  if (!(await waitFor(`Boolean(document.querySelector('dialog.ask-dialog[open]'))`, 3000))) return false;
+  await ev(`[...document.querySelectorAll('dialog.ask-dialog button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`, true);
+  await sleep(300);
+  return true;
+};
+await ev(`(() => { document.querySelector('input[aria-label="Student name"]').value = 'Sam Reyes'; document.querySelector('input[aria-label="Student email"]').value = 'sam@example.edu'; document.querySelector('input[aria-label="Student name"]').form.requestSubmit(); })()`, true);
+const added = await waitFor(`/Sam Reyes/.test(document.body.innerText) && /sam@example.edu/.test(document.body.innerText)`);
+const rowButton = (who, text) => ev(`(() => { const row = [...document.querySelectorAll('tr')].find((r) => r.textContent.includes(${JSON.stringify(who)})); const b = row && [...row.querySelectorAll('button')].find((x) => x.textContent.trim() === ${JSON.stringify(text)}); b?.click(); return Boolean(b); })()`, true);
+const oldToken = (await api('GET', '/api/class/students')).students.find((x) => x.name === 'Sam Reyes')?.token;
+await rowButton('Sam Reyes', 'New link');
+const newLinkAsked = await answer('Make a new link');
+const newToken = (await api('GET', '/api/class/students')).students.find((x) => x.name === 'Sam Reyes')?.token;
+await rowButton('Sam Reyes', 'Remove');
+const removeCancelled = (await answer('Cancel')) && (await api('GET', '/api/class/students')).students.some((x) => x.name === 'Sam Reyes');
+await rowButton('Sam Reyes', 'Remove');
+const removed = (await answer('Remove')) && !(await api('GET', '/api/class/students')).students.some((x) => x.name === 'Sam Reyes');
+const studentsPage = { added, newLink: newLinkAsked && Boolean(newToken) && newToken !== oldToken, removeCancelled, removed };
+log('students page:', JSON.stringify(studentsPage));
 await send('Page.navigate', { url: `${BASE}/instructor.html#assignments` }, sessionId);
 await waitFor(`/Week 3: object naming/.test(document.body.innerText)`);
 await screenshot('instructor-assignments');
+// the Assignments page in the browser: a new assignment with two tasks ticked, then archived and restored
+await ev(`(() => {
+  const f = document.querySelector('form.assignment-form');
+  f.querySelector('input[aria-label="Title"]').value = 'Week 5: fluency and naming with Ben';
+  f.querySelector('select[aria-label="Patient"]').value = 'ben';
+  for (const b of f.querySelectorAll('.task-checks input')) b.checked = ['fluency', 'naming'].includes(b.value);
+  f.requestSubmit();
+})()`, true);
+const formMade = await waitFor(`/Week 5: fluency and naming with Ben/.test(document.body.innerText) && /Ben · Object naming [+] Word fluency/.test(document.body.innerText)`);
+const made = (await api('GET', '/api/class/assignments')).assignments.find((a) => /Week 5/.test(a.title));
+await ev(`(() => { const card = [...document.querySelectorAll('.assignment')].find((c) => /Week 5/.test(c.textContent)); [...card.querySelectorAll('button')].find((b) => b.textContent === 'Archive').click(); })()`, true);
+const archivedOk = await waitFor(`/archived: students no longer see it/.test(document.body.innerText)`);
+const archivedFlag = (await api('GET', '/api/class/assignments')).assignments.find((a) => /Week 5/.test(a.title))?.archived === true;
+await ev(`(() => { const card = [...document.querySelectorAll('.assignment')].find((c) => /Week 5/.test(c.textContent)); [...card.querySelectorAll('button')].find((b) => b.textContent === 'Restore').click(); })()`, true);
+const restoredOk = await waitFor(`/is open to students again/.test(document.body.innerText)`);
+await ev(`(() => { const card = [...document.querySelectorAll('.assignment')].find((c) => /Week 5/.test(c.textContent)); [...card.querySelectorAll('button')].find((b) => b.textContent === 'Archive').click(); })()`, true); // out of the way of the student checks below
+await waitFor(`/archived: students no longer see it/.test(document.body.innerText)`);
+const assignmentsPage = { formMade, tasksStored: JSON.stringify(made?.setup?.taskIds) === '["naming","fluency"]' && made?.setup?.profile?.id === 'ben' && made?.setup?.avatarMode === 'vidu', archived: archivedOk && archivedFlag, restored: restoredOk };
+log('assignments page:', JSON.stringify(assignmentsPage));
 
 // the student again: the score and the feedback
 await send('Page.navigate', { url: `${BASE}/?s=${student.token}` }, sessionId);
@@ -220,6 +277,14 @@ await ev(`document.querySelector('[data-view=grades]').click()`, true);
 const graded = await waitFor(`/8\\.5/.test(document.getElementById('gradesView').innerText) && /cued her well/.test(document.getElementById('gradesView').innerText)`);
 const gradesText = await ev(`document.getElementById('gradesView').innerText`);
 await screenshot('student-grades-released');
+
+// a new assignment reaches the open student page by itself (every assignment goes to every student)
+await ev(`document.querySelector('[data-view=practice]')?.click()`, true);
+await api('POST', '/api/class/assignments', { title: 'Week 4: sentence completion', instructions: 'Complete the sentences with Ben.', setup: { profile: DEFAULT_PROFILES.ben, avatarMode: 'vidu', taskIds: ['completion'], backend: 'gemini', coach: { pace: true, face: true } } });
+await ev(`document.dispatchEvent(new Event('visibilitychange'))`);
+const newAssignment = await waitFor(`/Week 4: sentence completion/.test(document.getElementById('panel-task').innerText) && window.voiceLab.state.profileId === 'ben' && /New assignment/.test(document.getElementById('stageNotice').innerText)`, 10000);
+log('new assignment picked up without a reload:', newAssignment);
+await screenshot('student-new-assignment');
 
 // a bad link
 await send('Page.navigate', { url: `${BASE}/?s=${'x'.repeat(24)}` }, sessionId);
@@ -231,7 +296,7 @@ const HPORT = 8828;
 const HTMP = mkdtempSync(path.join(tmpdir(), 'vll-class-hosted-'));
 const hosted = spawn(process.execPath, ['server.js'], {
   cwd: ROOT,
-  env: { ...process.env, PORT: String(HPORT), GEMINI_API_KEY: 'mock', GEMINI_LIVE_WS_URL: `ws://127.0.0.1:${MOCK}/`, RECORDINGS_DIR: path.join(HTMP, 'rec'), CLASSROOM_DIR: path.join(HTMP, 'class'), ANALYSIS_MOCK: '1', ACCESS_KEY: 'shared-key-123', ADMIN_KEY: 'staff-key-456' },
+  env: { ...process.env, PORT: String(HPORT), GEMINI_API_KEY: 'mock', ENV_FILE: 'tests/no-such.env', TEST_AVATAR: 'local', GEMINI_LIVE_WS_URL: `ws://127.0.0.1:${MOCK}/`, RECORDINGS_DIR: path.join(HTMP, 'rec'), CLASSROOM_DIR: path.join(HTMP, 'class'), ANALYSIS_MOCK: '1', ACCESS_KEY: 'shared-key-123', ADMIN_KEY: 'staff-key-456' },
   stdio: 'ignore',
 });
 process.on('exit', () => { try { hosted.kill('SIGKILL'); rmSync(HTMP, { recursive: true, force: true }); } catch {} });
@@ -268,6 +333,7 @@ const ok = {
   hostedCopy: Object.values(hostedChecks).every(Boolean),
   studentSeesOnlyPractice: Object.values(studentView).every(Boolean),
   sessionStarted: started,
+  movesToNextTask: Object.values(nextTask).every(Boolean),
   submitted,
   submissionWithRecording: instructorSide.found && instructorSide.recordingParts >= 1,
   noVideoToTheAi: instructorSide.videoCopy === 'none' && !instructorSide.videoFileOnDisk && instructorSide.aiUsedVideo === false,
@@ -275,9 +341,12 @@ const ok = {
   aiAnalysedTheRecord: instructorSide.aiStatus === 'done' && instructorSide.suggested != null && instructorSide.recordHasTurns && instructorSide.recordHasTask,
   awaitingOnly: /Awaiting review/.test(awaiting) && !/Mock/.test(awaiting) && !/\/ 10/.test(awaiting),
   reviewPage: reviewPage.shown && reviewPage.video && reviewPage.criteria === 6 && reviewPage.whatTheAiRead && /Mock feedback/.test(reviewPage.prefilled) && reviewPage.score !== '',
-  released: releasedNote,
+  released: releasedNote && asked,
   studentSeesGrade: graded && !/Mock/.test(gradesText),
   badLinkRefused: badLink,
+  newAssignmentArrives: newAssignment,
+  studentsPage: Object.values(studentsPage).every(Boolean),
+  assignmentsPage: Object.values(assignmentsPage).every(Boolean),
   noPageErrors: pageErrors.length === 0,
 };
 log('RESULT', ok);

@@ -48,7 +48,7 @@ const other = host(OTHER);
 const mock = spawn(process.execPath, ['tests/mock-live-server.mjs'], { cwd: ROOT, env: { ...process.env, PORT: String(MOCK) }, stdio: 'ignore' });
 const server = spawn(process.execPath, ['server.js'], {
   cwd: ROOT,
-  env: { ...process.env, PORT: String(LAB), GEMINI_API_KEY: 'mock', GEMINI_LIVE_WS_URL: `ws://127.0.0.1:${MOCK}/`, ACCESS_KEY: KEY, EMBED_ORIGINS: `http://127.0.0.1:${VOICE}`, RECORDINGS_DIR: recDir },
+  env: { ...process.env, PORT: String(LAB), GEMINI_API_KEY: 'mock', ENV_FILE: 'tests/no-such.env', TEST_AVATAR: 'local', GEMINI_LIVE_WS_URL: `ws://127.0.0.1:${MOCK}/`, ACCESS_KEY: KEY, EMBED_ORIGINS: `http://127.0.0.1:${VOICE}`, RECORDINGS_DIR: recDir },
   stdio: 'ignore',
 });
 const chrome = spawn(process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', `--remote-debugging-port=${DEBUG}`, `--user-data-dir=${mkdtempSync(path.join(tmpdir(), 'vll-embed-'))}`, '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--window-size=1300,900', 'about:blank'], { stdio: 'ignore' });

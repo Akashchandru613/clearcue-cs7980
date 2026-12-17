@@ -14,7 +14,8 @@
     "test:e2e": "node tests/e2e/features.mjs",
     "lipsync:corpus": "sh scripts/make-lipsync-corpus.sh",
     "lipsync:benchmark": "node tests/lipsync/benchmark.mjs .cache/lipsync-corpus.nosync",
-    "lipsync:calibrate": "node tests/lipsync/calibrate.mjs .cache/lipsync-corpus.nosync"
+    "lipsync:calibrate": "node tests/lipsync/calibrate.mjs .cache/lipsync-corpus.nosync",
+    "test:offline": "node tests/e2e/lab-e2e.mjs && node tests/e2e/classroom-e2e.mjs && node tests/e2e/coach-e2e.mjs && node tests/e2e/embed-e2e.mjs"
   },
   "engines": {
     "node": ">=21.7"

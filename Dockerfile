@@ -12,5 +12,6 @@ RUN npm ci --omit=dev
 COPY server.js recordings.js classroom.js analysis.js vidu.js liveavatar.js disclaimer-guard.js speech-pacing.js ./
 COPY public ./public
 COPY assets/maria-reference ./assets/maria-reference
+COPY assets/ben-reference ./assets/ben-reference
 EXPOSE 8080
 CMD ["node", "server.js"]

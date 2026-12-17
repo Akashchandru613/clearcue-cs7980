@@ -13,7 +13,7 @@
 // Vidu pushes the character's video and voice into an RTC channel it manages; the page joins
 // that channel with the returned credentials (Aliyun ARTC by default) and only watches.
 // Unlike HeyGen, Vidu reports no "speaking" events, so this bridge estimates them from the
-// audio it has sent (startDelayMs, measured per session and adjustable in the Avatar tab).
+// audio it has sent (startDelayMs, measured per session and adjustable in the Developer tab).
 
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
@@ -44,7 +44,7 @@ export const VIDU_RTC_PROVIDERS = ['artc']; // the page has the Aliyun Web SDK w
 const EMOTION_TEXT = {
   0: 'calm, neutral face',
   1: 'uncomfortable, slight wince',
-  2: 'small relieved smile',
+  2: 'small, brief, shy smile', // only after a compliment from the student (the mood rule in profiles.js)
   3: 'pained expression, brow tight',
   4: 'sad face, eyes glistening, gaze lowered',
   5: 'annoyed, tight lips',

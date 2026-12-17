@@ -100,17 +100,28 @@
       <aside class="panel-col" aria-label="Configuration">
         <nav class="tabs" role="tablist">
           <button role="tab" type="button" data-tab="patient" aria-selected="true">Patient</button>
-          <button role="tab" type="button" data-tab="avatar" aria-selected="false">Avatar</button>
           <button role="tab" type="button" data-tab="session" aria-selected="false">Session</button>
           <button role="tab" type="button" data-tab="task" aria-selected="false">Task</button>
           <button role="tab" type="button" data-tab="evidence" aria-selected="false">Evidence</button>
+          <button role="tab" type="button" data-tab="developer" aria-selected="false">Developer</button>
         </nav>
         <div class="restart-note" id="restartNote" hidden>Setup changed. It applies when you start the next session.</div>
         <div class="panel" data-panel="patient" id="panel-patient"></div>
-        <div class="panel" data-panel="avatar" id="panel-avatar" hidden></div>
         <div class="panel" data-panel="session" id="panel-session" hidden></div>
         <div class="panel" data-panel="task" id="panel-task" hidden></div>
         <div class="panel" data-panel="evidence" id="panel-evidence" hidden></div>
+        <!-- for the development team: the Vidu, model, turn-taking and prompt settings; every one has a working default -->
+        <div class="panel" data-panel="developer" id="panel-developer" hidden>
+          <section class="group">
+            <h3>Developer settings</h3>
+            <p class="note">For the development team. Nothing here needs to change before a session: every setting already has a working default. Changes apply at the next Start session.</p>
+            <div class="row"><button class="btn small" type="button" id="resetSettingsBtn">Reset all settings to defaults</button></div>
+          </section>
+          <div id="dev-vidu"></div>
+          <div id="dev-patient"></div>
+          <div id="dev-session"></div>
+          <div id="dev-prompt"></div>
+        </div>
       </aside>
     </main>
 

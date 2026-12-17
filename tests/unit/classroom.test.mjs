@@ -129,8 +129,13 @@ test('class: assignments: created by the instructor, kept to what the page uses,
     const ana = (await call('POST', '/api/class/students', { teacher: true, body: { name: 'Ana' } })).body.student;
     assert.equal((await call('POST', '/api/class/assignments', { teacher: true, body: { title: 'No patient', setup: {} } })).status, 400);
     const a = (await call('POST', '/api/class/assignments', { teacher: true, body: { title: 'Week 3', instructions: 'Name the pictures.', setup: { ...SETUP, avatarMode: 'nope', extra: 'dropped' } } })).body.assignment;
-    assert.equal(a.setup.avatarMode, '3d', 'an unknown avatar falls back to the free 3D patient');
+    assert.equal(a.setup.avatarMode, 'vidu', 'Vidu S2 is the only avatar, whatever the setup says');
     assert.equal(a.setup.extra, undefined);
+    assert.deepEqual(a.setup.taskIds, ['naming'], 'one task: a list of one');
+    const multi = (await call('POST', '/api/class/assignments', { teacher: true, body: { title: 'Two tasks', setup: { ...SETUP, taskIds: ['naming', 'completion', 'naming', 'bad id!'] } } })).body.assignment;
+    assert.deepEqual(multi.setup.taskIds, ['naming', 'completion'], 'several tasks, in order, without repeats or bad ids');
+    assert.equal(multi.setup.taskId, 'naming');
+    await call('POST', `/api/class/assignments/${multi.id}`, { teacher: true, body: { archived: true } });
     assert.equal(a.setup.coach.face, false);
     let mine = (await call('GET', '/api/me', { token: ana.token })).body.assignments;
     assert.deepEqual(mine.map((x) => x.title), ['Week 3']);

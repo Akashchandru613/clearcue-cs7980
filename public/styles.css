@@ -1718,3 +1718,61 @@ button.at:hover {
 @media (prefers-reduced-motion: reduce) {
   .avatar-card { transition: none; }
 }
+
+/* the assignment's tasks: one checkbox each, several allowed */
+.task-checks {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.task-checks legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 6px;
+  width: 100%;
+}
+.task-checks small { width: 100%; }
+
+/* a student's tasks, done one after another in the session: each listed, the next one highlighted */
+.task-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.task-pick {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.task-pick:disabled { cursor: default; opacity: 0.55; }
+.task-pick.current { border-color: var(--accent); background: var(--accent-soft); }
+.task-pick .task-num {
+  width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 12px; font-weight: 600;
+  border: 1px solid currentColor;
+}
+.task-pick.done .task-num { background: var(--ok); border-color: transparent; color: #fff; }
+.task-pick small { color: var(--muted); }
+
+/* a yes/no question drawn in the page (ask.js), in place of confirm() */
+.ask-dialog {
+  max-width: 440px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 10px);
+  background: var(--surface);
+  color: var(--text);
+  padding: 20px 22px 16px;
+  box-shadow: var(--shadow);
+}
+.ask-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+.ask-dialog p { margin: 0 0 16px; line-height: 1.45; }
+.ask-row { display: flex; justify-content: flex-end; gap: 8px; }

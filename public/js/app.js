@@ -1,9 +1,10 @@
+import { ask } from './ask.js';
 import { ACCESS_KEY, ADMIN_KEY, STUDENT_TOKEN, withKey, keepKeys } from './access.js'; // first: every request after this carries a hosted copy's key
 import { LocalAvatar, DEFAULT_TUNING, DEFAULT_EMOTION_PRESETS, EMOTIONS, MOTIONS, FACE_PARAMS, HAIR_STYLES } from './avatar.js';
 import { MicStreamer, PcmPlayer, base64ToBytes, bytesToBase64, DroneDetector, HissTrimmer, SilenceDetector, transcriptRecall, pcmToWav, MIN_VOICE_TEMPERATURE, MAX_VOICE_TEMPERATURE, voiceTemperature } from './audio-io.js';
 import { AvatarVideoPlayer, sniffMp4 } from './video-player.js';
 import { LiveSession } from './live-session.js';
-import { DEFAULT_PROFILES, APHASIA_TYPES, SEVERITIES, VOICES, LANGUAGES, buildSystemPrompt, PATIENT_STATE_TOOL, objectTool, OBJECT_ACTIONS, findObject, objectHandling } from './profiles.js';
+import { DEFAULT_PROFILES, APHASIA_TYPES, SEVERITIES, severityPreset, pacingFor, VOICES, LANGUAGES, buildSystemPrompt, PATIENT_STATE_TOOL, objectTool, OBJECT_ACTIONS, findObject, objectHandling } from './profiles.js';
 import { TASKS, CUES, OUTCOMES, itemDirection, itemCues, renderCardJpeg, cardItemDirection, cardNameDirection } from './tasks.js';
 import { TableCard, cardFace } from './table-card.js';
 import { EvidenceRecorder, fmt } from './evidence.js';
@@ -32,7 +33,7 @@ const DEFAULT_SESSION = {
   coach: { pace: true, paceThreshold: 4.6, face: true, faceKind: 'smile', expression: true, expressionLive: true, movement: true, movementLive: true },
   backend: 'gemini',
   model: 'gemini-3.8-live',
-  avatarMode: '3d',
+  avatarMode: 'vidu', // the only avatar (Vidu S2); the other avatars were taken out of the app
   avatarSource: 'preset',
   avatarName: 'Ben',
   vadMode: 'auto',
@@ -52,7 +53,7 @@ const DEFAULT_SESSION = {
   temperatureOverride: false,
   temperature: 1,
   framing: { fit: 'cover', zoom: 1, offsetY: 0 },
-  stageShape: 'portrait', // 'portrait' (5:6) or 'wide' (16:9)
+  stageShape: 'wide', // 'portrait' (5:6) or 'wide' (16:9): Vidu's photo of her at the table is 16:9
 };
 
 function deepMerge(base, extra) {
@@ -69,7 +70,7 @@ const startupNotices = []; // settings loadState had to repair, shown once the p
 function loadState() {
   const defaults = {
     profiles: structuredClone(DEFAULT_PROFILES),
-    profileId: 'ben',
+    profileId: 'maria', // Maria and Ben have built-in Vidu photos, so a session starts with no setup
     tuning: structuredClone(DEFAULT_TUNING),
     tuning3d: structuredClone(DEFAULT_TUNING_3D),
     customCharacters: [],
@@ -96,7 +97,7 @@ function loadState() {
     // The old default object mode (a picture of the object) made Vidu draw an extra copy of it rather than pick it up
     const v = merged.session.vidu;
     if (!saved.session?.vidu?.objectModeChecked && v.objectMode !== 'motion') {
-      if (v.objectMode === 'reference') startupNotices.push('Vidu objects: the patient now picks up the real object herself, slowly, with her left hand. The old setting, giving Vidu a picture of the object, made Vidu draw an extra copy of it (a second, oversized cup) instead of a pick-up. You can still choose it in the Avatar tab.');
+      if (v.objectMode === 'reference') startupNotices.push('Vidu objects: the patient now picks up the real object herself, slowly, with her left hand. The old setting, giving Vidu a picture of the object, made Vidu draw an extra copy of it (a second, oversized cup) instead of a pick-up. You can still choose it in the Developer tab.');
       v.objectMode = 'motion';
     }
     v.objectModeChecked = true;
@@ -119,19 +120,19 @@ function loadState() {
 }
 
 const state = loadState();
+// Vidu S2 is the only avatar, so nothing has to be chosen or set up before Start session (a browser that saved
+// another avatar, or the old Avatar tab, moves over)
+state.session.avatarMode = 'vidu';
+state.session.stageShape = 'wide';
+if (state.tab === 'avatar') state.tab = 'patient';
 
 // ---- Embedded in VOICE (?embed=1): the student's view, set up from the link ---------------------------------
 //   ?embed=1&patient=maria&avatar=vidu|3d|2d&task=naming|completion&record=0|1&feedback=0|1&emotion=0|1|live&movement=0|1|live&key=…
 const EMBED = new URLSearchParams(location.search);
 const embedMode = EMBED.get('embed') === '1';
-// the patient and avatar can come from the link in the full app too (…&patient=maria&avatar=vidu): a hosted demo
-// link opens on the right patient, whatever this browser used last
+// the patient can come from the link in the full app too (…&patient=ben): a hosted demo link opens on the right
+// patient, whatever this browser used last. The avatar is always Vidu S2: an older link's avatar= is ignored
 if (state.profiles[EMBED.get('patient')]) state.profileId = EMBED.get('patient');
-const linkAvatar = { '2d': 'local' }[EMBED.get('avatar')] ?? EMBED.get('avatar');
-if (['3d', 'local', 'vidu', 'heygen', 'live'].includes(linkAvatar)) {
-  state.session.avatarMode = linkAvatar;
-  if (linkAvatar === 'vidu') state.session.stageShape = 'wide'; // the photo of her at the table is landscape
-}
 if (embedMode) {
   if (TASKS.some((t) => t.id === EMBED.get('task'))) state.taskId = EMBED.get('task');
   if (EMBED.has('record')) state.session.record = EMBED.get('record') !== '0';
@@ -450,7 +451,7 @@ function syncCharacter(force = false) {
     } finally {
       els.avatarLoading.hidden = true;
     }
-    if (!$('panel-avatar').hidden) renderAvatarPanel();
+    if (!$('panel-developer').hidden) renderAvatarPanel();
   });
   return rt.characterQueue;
 }
@@ -574,6 +575,13 @@ function currentProfile() {
 
 function currentTask() {
   return TASKS.find((t) => t.id === state.taskId) ?? TASKS[0];
+}
+
+/** A student's tasks: the assignment's, done one after another in the same session (older assignments: one). */
+function assignedTasks() {
+  const ids = rt.assignment?.setup?.taskIds?.length ? rt.assignment.setup.taskIds : [rt.assignment?.setup?.taskId];
+  const tasks = ids.map((id) => TASKS.find((t) => t.id === id)).filter(Boolean);
+  return tasks.length ? tasks : [currentTask()];
 }
 
 function buildSetup() {
@@ -703,6 +711,11 @@ function describeError(msg) {
 async function startSession() {
   if (rt.active || rt.connecting) return;
   const s = state.session;
+  // offline tests only (the server's TEST_AVATAR): a free built-in avatar in place of Vidu
+  if (rt.config?.testAvatar && s.avatarMode !== rt.config.testAvatar) {
+    s.avatarMode = rt.config.testAvatar;
+    applyAvatarMode();
+  }
   const b = rt.config?.backends ?? {};
   if (rt.config?.needsKey) {
     notice(typeof rt.config.needsKey === 'string' ? rt.config.needsKey : 'This copy of the lab needs its access key: open it with the full link (…?key=…).', 'danger');
@@ -788,7 +801,8 @@ async function startSession() {
         systemPrompt: buildSystemPrompt(p, { emitCodes: s.emitCodes }),
       },
       settings: structuredClone(s),
-      taskLabel: currentTask().label,
+      // what the session is for: a student's assigned tasks; elsewhere the task chosen (more are added as they begin)
+      taskLabel: studentMode ? assignedTasks().map((t) => t.label).join(' + ') : currentTask().label,
     });
     rt.droppedPcm = 0;
     rt.seenKeys.clear();
@@ -814,7 +828,7 @@ async function startSession() {
     sys(`Connected · ${s.model} · ${presentation} · voice ${p.voice}`);
     if (s.avatarMode === 'vidu') {
       const names = sessionScene()?.map((o) => o.name) ?? [];
-      sys(names.length ? `On the table, she can pick up: ${names.join(', ')}.` : 'No objects on the table: she cannot pick anything up (Avatar tab → Find the objects on the table).');
+      sys(names.length ? `On the table, she can pick up: ${names.join(', ')}.` : 'No objects on the table: she cannot pick anything up (Developer tab → Find the objects on the table).');
     }
     rt.muted = false;
     rt.mic?.setForwarding(s.vadMode === 'auto');
@@ -948,7 +962,7 @@ function startTimer() {
   timerStart = performance.now();
   rt.timerInterval = setInterval(() => {
     els.stageTimer.textContent = fmt(performance.now() - timerStart);
-    if (rt.video && !$('panel-avatar').hidden) updateAvatarStats();
+    if (rt.video && !$('panel-developer').hidden) updateAvatarStats();
   }, 500);
 }
 function stopTimer() {
@@ -1049,7 +1063,7 @@ async function startHeygen() {
   if (!rt.config?.liveAvatar) throw new Error('HeyGen LiveAvatar is not set up: add LIVEAVATAR_API_KEY to .env (a developer key from app.liveavatar.com/developers), then start again.');
   if (!avatarId) throw new Error(`Choose a HeyGen avatar for ${p.name} in the Avatar tab (or tick Sandbox for a free one-minute test).`);
   setConn('Starting the HeyGen avatar…');
-  const res = await fetch('/api/liveavatar/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ avatarId, sandbox: s.heygen.sandbox, quality: s.heygen.quality, pacing: p.pacing ?? null }) });
+  const res = await fetch('/api/liveavatar/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ avatarId, sandbox: s.heygen.sandbox, quality: s.heygen.quality, pacing: pacingFor(p) }) });
   const info = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(info.error || `HeyGen LiveAvatar: HTTP ${res.status}`);
   rt.heygen = { id: info.id, info, video: false, room: null };
@@ -1164,8 +1178,11 @@ function onLiveAvatarEvent(e) {
 // both transcripts and the 0–9 codes to Vidu; Vidu pushes the character into an Aliyun RTC channel
 // it manages, which this page joins to watch and hear (it publishes nothing).
 
-const VIDU_REFERENCE = { maria: withKey('/api/vidu/reference/maria') }; // used when no image is stored for the patient
+// the two built-in patients' photos (assets/maria-reference, assets/ben-reference): used when no image is stored for the patient
+const VIDU_REFERENCE = { maria: withKey('/api/vidu/reference/maria'), ben: withKey('/api/vidu/reference/ben') };
 const ALIYUN_RTC_SDK = 'https://g.alicdn.com/apsara-media-box/imp-web-rtc/7.1.9/aliyun-rtc-sdk.js'; // the version Vidu's own example uses
+
+const hasViduPhoto = (p) => Boolean(rt.viduImages?.[p.id] || VIDU_REFERENCE[p.id]);
 
 function viduImageFor(p) {
   if (!rt.viduImages) {
@@ -1184,9 +1201,17 @@ async function loadViduImages() {
     if (scene) rt.viduScenes[id] = scene;
     else if (!uri) await loadReferenceScene(id);
   }
+  // only patients with a Vidu photo can be practised with (Maria and Ben, or one given a photo in the Developer tab):
+  // a saved patient without one starts as Maria
+  if (!hasViduPhoto(currentProfile()) && state.profiles.maria && hasViduPhoto(state.profiles.maria)) {
+    state.profileId = 'maria';
+    save();
+    updateStageName();
+  }
+  renderPatientPanel();
   if (state.session.avatarMode === 'vidu') {
     applyAvatarMode();
-    if (state.tab === 'avatar') renderAvatarPanel();
+    if (state.tab === 'developer') renderAvatarPanel();
     ensureViduScene(currentProfile());
   }
 }
@@ -1382,7 +1407,7 @@ async function startVidu() {
   viduImageFor(p);
   const image = rt.viduImages?.[p.id] ?? null;
   const reference = !image && VIDU_REFERENCE[p.id] ? p.id : null;
-  if (!image && !reference) throw new Error(`Choose an image of ${p.name} in the Avatar tab: Vidu brings one image of the patient to life.`);
+  if (!image && !reference) throw new Error(`Choose an image of ${p.name} in the Developer tab: Vidu brings one image of the patient to life.`);
   if (image && !rt.viduScenes?.[p.id]) {
     setConn('Finding the objects on the table…');
     await ensureViduScene(p); // her instructions and her pick-up action are built from them
@@ -1412,7 +1437,7 @@ async function startVidu() {
         const pl = placeOf(o);
         return { name: o.name, description: o.description, where: pl.whereHer, side: pl.side, on: pl.on, under: pl.under, crop: o.crop, ...(o.role ? { role: o.role } : {}) };
       }),
-      pacing: p.pacing ?? null,
+      pacing: pacingFor(p),
     }),
   });
   const info = await res.json().catch(() => ({}));
@@ -1521,7 +1546,7 @@ function renderViduTable(p) {
   const scene = rt.viduScenes?.[p.id];
   if (!rt.viduImages?.[p.id]) {
     if (!scene?.reference) return note('Upload a picture of the patient at a table to give her objects she can pick up.');
-    // the default photo: its objects come with it (assets/maria-reference)
+    // the default photo: its objects come with it (assets/<patient>-reference)
     return h(
       'div',
       { class: 'field' },
@@ -1580,7 +1605,7 @@ function renderViduGroup() {
     'Vidu S2',
     rt.config?.vidu ? null : note('Add VIDU_API_KEY to .env (create a key at platform.vidu.com/api-keys; for a China account also set VIDU_HOST=api.vidu.cn). No restart is needed; reload this page.', 'warn'),
     src ? h('img', { src, alt: `${p.name}: the image Vidu animates`, style: 'width:100%;max-height:240px;object-fit:contain;border-radius:8px;background:#0b1220' }) : note(`No image yet: choose one of ${p.name} below.`, 'warn'),
-    note(stored ? `${p.name}'s image, stored in this browser.` : src ? `${p.name}'s reference photo (assets/maria-reference).` : ''),
+    note(stored ? `${p.name}'s image, stored in this browser.` : src ? `${p.name}'s reference photo (assets/${p.id}-reference).` : ''),
     h('label', { class: 'field' }, h('span', { class: 'label' }, 'Use another image (one person, the whole scene you want, e.g. seated at a table; only faces you have the right to use)'), fileInput),
     stored && VIDU_REFERENCE[p.id] ? h('div', { class: 'row' }, button(`Use ${p.name}'s reference photo again`, () => clearViduImage(p))) : null,
     renderViduTable(p),
@@ -2761,7 +2786,11 @@ function beginTask() {
   rt.task = { started: true, index: 0, record: null, timer: null };
   rt.live.sendContext(`[Stage direction] ${task.direction}`);
   evidence.event('task_start', { taskId: task.id, section: task.section });
-  if (evidence.session) evidence.session.taskLabel = task.label;
+  if (evidence.session && !studentMode) {
+    const labels = new Set(evidence.session.taskLabel ? evidence.session.taskLabel.split(' + ') : []);
+    labels.add(task.label);
+    evidence.session.taskLabel = [...labels].join(' + ');
+  }
   sys(`Task started: ${task.section !== '—' ? `${task.section} · ` : ''}${task.label}`);
   if (task.items.length) presentItem();
   renderTaskPanel();
@@ -2825,6 +2854,14 @@ function completeTask() {
   clearInterval(rt.task.timer);
   rt.task = { started: false, index: 0, record: null, timer: null };
   hideStimulus();
+  // a student with more tasks moves on to the next one not done yet
+  if (studentMode) {
+    const next = assignedTasks().find((t) => !evidence.taskProgress[t.id]?.completed);
+    if (next) {
+      state.taskId = next.id;
+      sys(`Next task: ${next.label}. Select “Begin task” when you are ready.`);
+    } else if (assignedTasks().length > 1) sys('All your tasks are done. You can end the session.');
+  }
   renderTaskPanel();
 }
 
@@ -2908,7 +2945,8 @@ function renderPatientPanel() {
         'div',
         { class: 'row' },
         h('div', { style: 'flex:1' }, select({
-          options: Object.values(state.profiles).map((x) => [x.id, x.name || x.id]),
+          // only patients with a Vidu photo (built in, or uploaded in the Developer tab)
+          options: Object.values(state.profiles).filter((x) => hasViduPhoto(x) || x.id === state.profileId).map((x) => [x.id, x.name || x.id]),
           value: state.profileId,
           onChange: (id) => {
             state.profileId = id;
@@ -2943,30 +2981,28 @@ function renderPatientPanel() {
       h(
         'div',
         { class: 'grid-2' },
-        select({ label: 'Aphasia type', options: Object.entries(APHASIA_TYPES).map(([k, v]) => [k, v.label]), value: p.aphasiaType, onChange: set('aphasiaType', { rerender: true }) }),
-        select({ label: 'Severity', options: Object.keys(SEVERITIES).map((k) => [k, k]), value: p.severity, onChange: set('severity') }),
+        select({ label: 'Aphasia type', options: Object.entries(APHASIA_TYPES).map(([k, v]) => [k, v.label]), value: p.aphasiaType, onChange: (v) => {
+          // a fluent and a non-fluent aphasia of the same severity talk at a different rate
+          Object.assign(p, { aphasiaType: v, speechRate: severityPreset(p.severity, v).speechRate });
+          save();
+          markSetupDirty();
+          renderPatientPanel();
+        } }),
+        select({
+          label: 'Severity',
+          options: Object.keys(SEVERITIES).map((k) => [k, k]),
+          value: p.severity,
+          // a severity brings its typical numbers (word finding, naming, fillers, rate, comprehension); the Developer
+          // tab can fine-tune them afterwards. How the patient acts at each level is in the prompt (SEVERITY_RULES).
+          onChange: (v) => {
+            Object.assign(p, { severity: v }, severityPreset(v, p.aphasiaType));
+            delete p.pacing; // the pauses follow the severity
+            save();
+            markSetupDirty();
+            renderPatientPanel();
+          },
+        }),
       ),
-      note(APHASIA_TYPES[p.aphasiaType]?.desc ?? ''),
-      range({ label: 'Word-finding difficulty', min: 0, max: 100, value: p.wordFinding, format: (v) => `${v}%`, onInput: set('wordFinding') }),
-      range({ label: 'Independent naming success', min: 0, max: 100, value: p.namingAccuracy, format: (v) => `${v}%`, onInput: set('namingAccuracy') }),
-      range({ label: 'Fillers and pauses', min: 0, max: 100, value: p.fillers, format: (v) => `${v}%`, onInput: set('fillers') }),
-      range({ label: 'Frustration tendency', min: 0, max: 100, value: p.frustration, format: (v) => `${v}%`, onInput: set('frustration') }),
-      h(
-        'div',
-        { class: 'grid-2' },
-        select({ label: 'Paraphasias', options: [['none', 'None'], ['occasional', 'Occasional'], ['frequent', 'Frequent']], value: p.paraphasias, onChange: set('paraphasias') }),
-        select({ label: 'Paraphasia kind', options: [['semantic', 'Semantic'], ['phonemic', 'Phonemic'], ['mixed', 'Mixed']], value: p.paraphasiaKind, onChange: set('paraphasiaKind') }),
-      ),
-      select({
-        label: 'Most helpful cues',
-        options: [['phonemic', 'Phonemic (first sound)'], ['semantic', 'Semantic (function, category)'], ['both', 'Both'], ['little', 'Cues help little']],
-        value: p.cueResponse,
-        onChange: set('cueResponse'),
-      }),
-      textInput({ label: 'Speech rate', value: p.speechRate, onInput: set('speechRate') }),
-      textInput({ label: 'Comprehension', value: p.comprehension, multiline: true, rows: 2, onInput: set('comprehension') }),
-      textInput({ label: 'Personality and habits', value: p.notes, multiline: true, rows: 3, onInput: set('notes') }),
-      textInput({ label: 'Specific behaviours (one per line, applied every turn)', value: p.behaviours ?? '', multiline: true, rows: 6, onInput: set('behaviours') }),
     ),
     group(
       'Voice and language',
@@ -2991,6 +3027,46 @@ function renderPatientPanel() {
       }),
       note('The voice sets the timbre; this description steers delivery (pace, accent, pauses, emotion) and is added to the prompt. Gemini 3.8 Live detects the spoken language automatically; the language setting tells the patient which language to answer in.'),
     ),
+  );
+  // the finer clinical details of the patient (paraphasias, cues, rate, comprehension, personality, behaviours):
+  // each built-in patient already has them set, so they wait in the Developer tab
+  fill(
+    $('dev-patient'),
+    group(
+      `Patient details: ${p.name || p.id}`,
+      note('The finer details of the patient chosen in the Patient tab. Maria and Ben come with these already set; they go into the patient prompt at the next Start session.'),
+      note(`${APHASIA_TYPES[p.aphasiaType]?.desc ?? ''} Severity sets how much gets through: replies, naming, cues and comprehension change with it.`),
+      range({ label: 'Word-finding difficulty', min: 0, max: 100, value: p.wordFinding, format: (v) => `${v}%`, onInput: set('wordFinding') }),
+      range({ label: 'Independent naming success', min: 0, max: 100, value: p.namingAccuracy, format: (v) => `${v}%`, onInput: set('namingAccuracy') }),
+      range({ label: 'Fillers and pauses', min: 0, max: 100, value: p.fillers, format: (v) => `${v}%`, onInput: set('fillers') }),
+      range({ label: 'Frustration tendency', min: 0, max: 100, value: p.frustration, format: (v) => `${v}%`, onInput: set('frustration') }),
+      h(
+        'div',
+        { class: 'grid-2' },
+        select({ label: 'Paraphasias', options: [['none', 'None'], ['occasional', 'Occasional'], ['frequent', 'Frequent']], value: p.paraphasias, onChange: set('paraphasias') }),
+        select({ label: 'Paraphasia kind', options: [['semantic', 'Semantic'], ['phonemic', 'Phonemic'], ['mixed', 'Mixed']], value: p.paraphasiaKind, onChange: set('paraphasiaKind') }),
+      ),
+      h(
+        'div',
+        { class: 'grid-2' },
+        select({ label: 'Perseveration (an earlier word comes out again)', options: [['none', 'None'], ['occasional', 'Occasional'], ['frequent', 'Frequent']], value: p.perseveration ?? 'occasional', onChange: set('perseveration') }),
+        select({ label: 'Counting, days, months', options: [['mixed', 'Right some tries, wrong others; a cue puts it right'], ['intact', 'Almost fluent'], ['none', 'No special rule']], value: p.automaticSpeech ?? 'mixed', onChange: set('automaticSpeech') }),
+      ),
+      select({
+        label: 'Most helpful cues',
+        options: [['phonemic', 'Phonemic (first sound)'], ['semantic', 'Semantic (function, category)'], ['both', 'Both'], ['little', 'Cues help little']],
+        value: p.cueResponse,
+        onChange: set('cueResponse'),
+      }),
+      textInput({ label: 'Speech rate', value: p.speechRate, onInput: set('speechRate') }),
+      textInput({ label: 'Comprehension', value: p.comprehension, multiline: true, rows: 2, onInput: set('comprehension') }),
+      textInput({ label: 'Personality and habits', value: p.notes, multiline: true, rows: 3, onInput: set('notes') }),
+      textInput({ label: 'Specific behaviours (one per line, applied every turn)', value: p.behaviours ?? '', multiline: true, rows: 6, onInput: set('behaviours') }),
+    ),
+  );
+  // the generated prompt and a custom one: for the development team
+  fill(
+    $('dev-prompt'),
     group(
       'System prompt',
       note('Generated from the fields above and sent as systemInstruction, the counterpart of PatientProfile.dialogueConfig.systemPrompt in VOICE.'),
@@ -3013,366 +3089,10 @@ function renderPatientPanel() {
   );
 }
 
+/** The Developer tab's Vidu S2 settings (the only avatar): the photo, the objects, the tremor, the voice, the framing. */
 function renderAvatarPanel() {
-  const s = state.session;
-  const T = state.tuning;
-  const setT =
-    (section, key, { rerender = false } = {}) =>
-    (v) => {
-      T[section][key] = v;
-      applyTuning();
-      if (rerender) renderAvatarPanel();
-    };
-  const pct = (v) => `${Math.round(v * 100)}%`;
-  const ms = (v) => `${v} ms`;
-
-  // ---- mode
-  const backendLabel = s.backend === 'vertex' ? 'Google Cloud' : 'Gemini API key';
-  const modeGroup = group(
-    'Avatar mode',
-    select({
-      options: [['3d', '3D patient · audio output'], ['heygen', "HeyGen LiveAvatar · photoreal video, Gemini's voice"], ['vidu', "Vidu S2 · photoreal video from one image, Gemini's voice"], ['local', '2D tunable avatar · audio output'], ['live', 'Gemini Live Avatar · video output']],
-      value: s.avatarMode,
-      onChange: (v) => {
-        s.avatarMode = v;
-        save();
-        markSetupDirty();
-        applyAvatarMode();
-        renderAvatarPanel();
-      },
-    }),
-    s.avatarMode === 'live'
-      ? h(
-          'p',
-          { class: s.backend === 'vertex' ? 'callout' : 'callout warn' },
-          s.backend === 'vertex'
-            ? 'The model renders the patient as video (fragmented MP4, about 704×1280 at 24 fps) with its own lip sync and expressions. The emotion and motion codes are still logged as evidence.'
-            : `Backend: ${backendLabel}. Google documents Live Avatar for the Google Cloud Agent Platform, not for API-key sessions. Starting a session will test it and report the server's answer. To get video, switch the backend in the Session tab.`,
-        )
-      : s.avatarMode === 'heygen'
-        ? h('p', { class: 'callout' }, 'Gemini still plays the patient: the prompt, the aphasia behaviour, the voice and the 0–9 codes. HeyGen LiveAvatar renders a photoreal face lip-synced to that voice (avatar-only "LITE" mode, 1 LiveAvatar credit per minute). The codes are logged; the HeyGen face takes its expression from the voice.')
-      : s.avatarMode === 'vidu'
-        ? h('p', { class: 'callout' }, "Gemini still plays the patient: the prompt, the aphasia behaviour, the voice and the 0–9 codes. Vidu S2 (Component Edition) animates one image of the patient, lip-synced to that voice. The student's words and the 0–9 codes can go to Vidu as instructions, so the character can act and show emotion. Cost: 1 Vidu credit per second.")
-      : s.avatarMode === '3d'
-        ? h('p', { class: 'callout' }, `Works with the ${backendLabel}. A rigged 3D patient: 52 ARKit blendshapes plus FACS action units for expressions, 15 visemes for lip sync (aligned to the transcript), and head and shoulder motion, all driven by VOICE's 0–9 emotion and motion codes.`)
-        : h('p', { class: 'callout' }, `Works with the ${backendLabel}. The model speaks; this avatar takes lip sync from the audio and its transcript, and face and body motion from VOICE's 0–9 emotion and motion codes, sent through function calling.`),
-    select({
-      label: 'Screen shape (Widescreen suits Vidu and seated HeyGen avatars, whose video is 16:9)',
-      options: [['portrait', 'Portrait 5:6'], ['wide', 'Widescreen 16:9']],
-      value: s.stageShape === 'wide' ? 'wide' : 'portrait',
-      onChange: (v) => {
-        s.stageShape = v;
-        save();
-        applyStageShape();
-        applyAvatarMode();
-      },
-    }),
-  );
-
-  // ---- live avatar settings
-  let liveGroup = null;
-  if (s.avatarMode === 'live') {
-    const fileInput = h('input', { type: 'file', accept: 'image/png,image/jpeg' });
-    const custom = rt.customAvatar;
-    fileInput.addEventListener('change', async () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      try {
-        rt.customAvatar = await loadCustomAvatar(file);
-      } catch (err) {
-        notice(`Could not read the image: ${err.message}`, 'warn');
-      }
-      markSetupDirty();
-      renderAvatarPanel();
-    });
-    liveGroup = group(
-      'Gemini Live Avatar',
-      select({
-        label: 'Avatar source',
-        options: [['preset', 'Prebuilt avatar'], ['custom', 'Custom image (allowlisted projects)']],
-        value: s.avatarSource,
-        onChange: (v) => {
-          s.avatarSource = v;
-          save();
-          markSetupDirty();
-          renderAvatarPanel();
-        },
-      }),
-      s.avatarSource === 'preset'
-        ? [
-            textInput({ label: 'Avatar name', value: s.avatarName, onInput: (v) => ((s.avatarName = v.trim()), save(), markSetupDirty()) }),
-            note('“Ben” is the prebuilt name in Google’s docs. Agent Platform Studio (Stream realtime → Live Avatar) lists the other names.'),
-          ]
-        : [
-            fileInput,
-            note('Requirements: PNG, at least 704×1280 (or 1280×704), 9:16 or 16:9, under 5 MB, head and shoulders, plain background, neutral expression. Only use faces you have consent and rights to use.'),
-            custom
-              ? h('div', { class: 'row' }, h('img', { class: 'preview-img', src: custom.previewUrl, alt: 'Custom avatar preview' }), h('div', {}, h('div', {}, `${custom.name} · ${custom.width}×${custom.height}`), custom.warnings.map((w) => note(w, 'warn'))))
-              : null,
-          ],
-      h(
-        'div',
-        { class: 'grid-2' },
-        select({ label: 'Video fit', options: [['cover', 'Fill (crop)'], ['contain', 'Fit (letterbox)']], value: s.framing.fit, onChange: (v) => ((s.framing.fit = v), save(), applyFraming()) }),
-        range({ label: 'Zoom', min: 1, max: 2, step: 0.05, value: s.framing.zoom, format: (v) => `${v.toFixed(2)}×`, onInput: (v) => ((s.framing.zoom = v), save(), applyFraming()) }),
-      ),
-      range({ label: 'Vertical offset', min: -25, max: 25, step: 1, value: s.framing.offsetY, format: (v) => `${v}%`, onInput: (v) => ((s.framing.offsetY = v), save(), applyFraming()) }),
-      h('pre', { class: 'code', id: 'avatarStats' }, rt.video ? '' : 'Stream statistics appear during a Live Avatar session.'),
-    );
-  }
-
-  // ---- tests
-  const testGroup = group(
-    'Try expressions and motions',
-    note('Emotion codes (VOICE dialogue contract, 0–9):'),
-    h('div', { class: 'chips' }, EMOTIONS.map((label, i) => h('button', { class: 'chip', type: 'button', onclick: () => (avatar.setEmotion(i, 1), avatar.releaseEmotion(), showCodes(i, 0)) }, `${i} ${label}`))),
-    note('Motion codes (original VOICE mapping, 0–9):'),
-    h('div', { class: 'chips' }, MOTIONS.map((label, i) => h('button', { class: 'chip', type: 'button', onclick: () => (avatar.playMotion(i, 1), showCodes(0, i)) }, `${i} ${label}`))),
-    h(
-      'div',
-      { class: 'row' },
-      button('Test lip sync (babble)', async () => {
-        const player = ensurePlayer();
-        await player.resume();
-        player.playTestBabble(3.5);
-      }),
-    ),
-  );
-
-  // ---- emotion preset editor
-  const editorBody = h('div', { class: 'group', style: 'border:0;padding:0' });
-  const previewToggle = check({
-    label: 'Preview on the avatar while editing',
-    checked: rt.previewing,
-    onChange: (on) => {
-      rt.previewing = on;
-      avatar2d.preview(on ? T.emotions[rt.editorCode] : null);
-    },
-  });
-  const renderEditor = () => {
-    const preset = T.emotions[rt.editorCode] ?? (T.emotions[rt.editorCode] = {});
-    if (rt.previewing) avatar2d.preview(preset);
-    editorBody.replaceChildren(
-      ...FACE_PARAMS.map((fp) =>
-        range({
-          label: fp.label,
-          min: fp.min,
-          max: fp.max,
-          step: 0.05,
-          value: preset[fp.key] ?? 0,
-          format: (v) => v.toFixed(2),
-          onInput: (v) => {
-            if (v === 0) delete preset[fp.key];
-            else preset[fp.key] = v;
-            applyTuning();
-            if (rt.previewing) avatar2d.preview(preset);
-          },
-        }),
-      ),
-    );
-  };
-  renderEditor();
-  const editorGroup = group(
-    'Emotion → face mapping',
-    note('Each emotion code maps to a mix of face parameters, much as VOICE’s facial bridge maps labels onto base states, overlays and peaks.'),
-    h(
-      'div',
-      { class: 'row' },
-      h('div', { style: 'flex:1' }, select({
-        options: EMOTIONS.map((l, i) => [String(i), `${i} · ${l}`]),
-        value: String(rt.editorCode),
-        onChange: (v) => {
-          rt.editorCode = Number(v);
-          renderEditor();
-        },
-      })),
-      button('Reset this code', () => {
-        T.emotions[rt.editorCode] = structuredClone(DEFAULT_EMOTION_PRESETS[rt.editorCode]);
-        applyTuning();
-        renderEditor();
-      }),
-    ),
-    previewToggle,
-    editorBody,
-  );
-
-  const localGroups = s.avatarMode !== 'local' ? [] : [
-    group(
-      'Appearance',
-      colorField({ label: 'Skin', value: T.appearance.skin, swatches: ['#f3d2b6', '#e5b48f', '#d9a77f', '#b9825a', '#8d5a3b', '#5c3a24'], onInput: setT('appearance', 'skin') }),
-      colorField({ label: 'Hair', value: T.appearance.hair, swatches: ['#2b2018', '#5a3a22', '#8a8a8a', '#c9c5bd', '#a5552a', '#d8b46a'], onInput: setT('appearance', 'hair') }),
-      h(
-        'div',
-        { class: 'grid-2' },
-        select({ label: 'Hair style', options: Object.entries(HAIR_STYLES), value: T.appearance.hairStyle, onChange: setT('appearance', 'hairStyle') }),
-        colorField({ label: 'Eyes', value: T.appearance.eyes, onInput: setT('appearance', 'eyes') }),
-      ),
-      h('div', { class: 'grid-2' }, colorField({ label: 'Shirt', value: T.appearance.shirt, onInput: setT('appearance', 'shirt') }), colorField({ label: 'Backdrop', value: T.appearance.backdrop, onInput: setT('appearance', 'backdrop') })),
-      range({ label: 'Age lines', min: 0, max: 1, step: 0.05, value: T.appearance.age, format: pct, onInput: setT('appearance', 'age') }),
-      check({ label: 'Glasses', checked: T.appearance.glasses, onChange: setT('appearance', 'glasses') }),
-    ),
-    group(
-      'Lip sync',
-      ...lipSyncControls(),
-      range({ label: 'Max mouth opening', min: 0.2, max: 1, step: 0.05, value: T.lipSync.maxOpen, format: pct, onInput: setT('lipSync', 'maxOpen') }),
-      note('Audio-level fallback (used only without the timeline, e.g. the babble test). “Vowel shaping” uses the spectral centroid to switch between wide and rounded mouth shapes.'),
-      range({ label: 'Gain', min: 0.5, max: 5, step: 0.1, value: T.lipSync.gain, format: (v) => `${v.toFixed(1)}×`, onInput: setT('lipSync', 'gain') }),
-      range({ label: 'Noise gate', min: 0, max: 0.08, step: 0.002, value: T.lipSync.gate, format: (v) => v.toFixed(3), onInput: setT('lipSync', 'gate') }),
-      h(
-        'div',
-        { class: 'grid-2' },
-        range({ label: 'Attack', min: 5, max: 150, step: 5, value: T.lipSync.attackMs, format: ms, onInput: setT('lipSync', 'attackMs') }),
-        range({ label: 'Release', min: 20, max: 400, step: 10, value: T.lipSync.releaseMs, format: ms, onInput: setT('lipSync', 'releaseMs') }),
-      ),
-      check({ label: 'Vowel shaping', checked: T.lipSync.visemes, onChange: setT('lipSync', 'visemes') }),
-    ),
-    group(
-      'Expression timing',
-      range({ label: 'Global intensity', min: 0, max: 1.5, step: 0.05, value: T.expression.intensity, format: pct, onInput: setT('expression', 'intensity') }),
-      range({ label: 'Transition time', min: 40, max: 1200, step: 20, value: T.expression.transitionMs, format: ms, onInput: setT('expression', 'transitionMs') }),
-      range({ label: 'Hold after turn, then neutral', min: 0, max: 8000, step: 250, value: T.expression.holdAfterTurnMs, format: (v) => `${(v / 1000).toFixed(2)} s`, onInput: setT('expression', 'holdAfterTurnMs') }),
-      check({ label: 'Processing presentation while waiting (brow tension, gaze aversion, faster blinks)', checked: T.expression.processing, onChange: setT('expression', 'processing') }),
-      range({ label: 'Processing strength', min: 0, max: 1.5, step: 0.05, value: T.expression.processingStrength, format: pct, onInput: setT('expression', 'processingStrength') }),
-      h(
-        'div',
-        { class: 'grid-2' },
-        range({ label: 'Blinks per minute', min: 0, max: 40, step: 1, value: T.blink.perMinute, onInput: setT('blink', 'perMinute') }),
-        range({ label: 'Blink duration', min: 60, max: 400, step: 10, value: T.blink.durationMs, format: ms, onInput: setT('blink', 'durationMs') }),
-      ),
-    ),
-    group(
-      'Body motion',
-      select({
-        label: 'Motion trigger',
-        options: [['audio', 'When audio playback starts (VOICE behavior)'], ['immediate', 'As soon as the code arrives']],
-        value: T.motion.trigger,
-        onChange: setT('motion', 'trigger'),
-      }),
-      h(
-        'div',
-        { class: 'grid-2' },
-        range({ label: 'Amplitude', min: 0, max: 2, step: 0.05, value: T.motion.amplitude, format: pct, onInput: setT('motion', 'amplitude') }),
-        range({ label: 'Speed', min: 0.4, max: 2, step: 0.05, value: T.motion.speed, format: (v) => `${v.toFixed(2)}×`, onInput: setT('motion', 'speed') }),
-      ),
-      h(
-        'div',
-        { class: 'grid-2' },
-        range({ label: 'Idle sway', min: 0, max: 2, step: 0.05, value: T.motion.idleSway, format: pct, onInput: setT('motion', 'idleSway') }),
-        range({ label: 'Breathing', min: 0, max: 2, step: 0.05, value: T.motion.breathing, format: pct, onInput: setT('motion', 'breathing') }),
-      ),
-      check({ label: 'Back-channel nods while the learner talks', checked: T.motion.backchannel, onChange: setT('motion', 'backchannel') }),
-    ),
-    editorGroup,
-    group(
-      'Tuning presets',
-      h(
-        'div',
-        { class: 'row' },
-        button('Export tuning JSON', () => download(`avatar-tuning.json`, JSON.stringify(state.tuning, null, 2))),
-        importButton('Import tuning JSON', (json) => {
-          state.tuning = deepMerge(structuredClone(DEFAULT_TUNING), json);
-          applyTuning();
-          renderAvatarPanel();
-        }),
-        button(
-          'Reset all tuning',
-          () => {
-            state.tuning = structuredClone(DEFAULT_TUNING);
-            applyTuning();
-            renderAvatarPanel();
-          },
-          { cls: 'btn small danger' },
-        ),
-      ),
-    ),
-  ];
-
-  let heygenGroup = null;
-  if (s.avatarMode === 'heygen') {
-    const p = currentProfile();
-    const list = rt.heygenAvatars;
-    if (rt.config?.liveAvatar && !list) queueMicrotask(loadHeygenAvatars);
-    const sadFirst = (arr) => [...arr].sort((x, y) => Number(/\(sad\)/i.test(y.name)) - Number(/\(sad\)/i.test(x.name)));
-    const all = [...(list?.mine ?? []), ...(list?.public ?? [])];
-    const current = heygenAvatarFor(p);
-    const chosen = all.find((a) => a.id === current);
-    const label = (a, mine) => `${mine ? '★ ' : ''}${a.name}${a.type === 'IMAGE' ? ' · photo' : ''}${a.status && a.status !== 'ACTIVE' ? ` · ${a.status.toLowerCase()}` : ''}`;
-    const fileInput = h('input', { type: 'file', accept: 'image/png,image/jpeg' });
-    fileInput.addEventListener('change', async () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      const b64 = await new Promise((r) => {
-        const fr = new FileReader();
-        fr.onload = () => r(String(fr.result).split(',')[1]);
-        fr.readAsDataURL(file);
-      });
-      createHeygenPhotoAvatar({ imageBase64: b64, mime: file.type || 'image/jpeg' });
-    });
-    heygenGroup = group(
-      'HeyGen LiveAvatar',
-      rt.config?.liveAvatar
-        ? null
-        : note('Add LIVEAVATAR_API_KEY to .env (a developer key from app.liveavatar.com/developers). No restart is needed; reload this page.', 'warn'),
-      list?.error ? note(`Could not list avatars: ${list.error}`, 'warn') : null,
-      list?.loading ? note('Loading avatars…') : null,
-      select({
-        label: `Avatar for ${p.name}`,
-        options: [['', '— choose —'], ...(list?.mine ?? []).map((a) => [a.id, label(a, true)]), ...sadFirst(list?.public ?? []).map((a) => [a.id, label(a, false)]), ...(current && !chosen ? [[current, `${current} (not in the list yet)`]] : [])],
-        value: current,
-        disabled: s.heygen.sandbox,
-        onChange: (v) => {
-          p.heygenAvatarId = v;
-          save();
-          markSetupDirty();
-          renderAvatarPanel();
-        },
-      }),
-      chosen?.previewUrl ? h('img', { src: chosen.previewUrl, alt: `${chosen.name} preview`, style: 'width:100%;max-height:220px;object-fit:contain;border-radius:8px;background:#0b1220' }) : null,
-      chosen && !/\(sad\)/i.test(chosen.name) && !s.heygen.sandbox
-        ? (() => {
-            // HeyGen's stock people come in emotion variants; "(Sad)" reads most like a struggling patient
-            const person = chosen.name.split(/[ (]/)[0];
-            const sad = all.find((x) => x.name.toLowerCase() === `${person.toLowerCase()} (sad)`);
-            return h(
-              'p',
-              { class: 'note warn' },
-              /fullbody/i.test(chosen.name) ? 'Full-body versions have a neutral face. ' : `${chosen.name} has a ${/(friendly|excited|curious)/i.test(chosen.name) ? 'cheerful' : 'neutral'} resting face. `,
-              sad
-                ? h('button', { class: 'btn small', type: 'button', onclick: () => ((p.heygenAvatarId = sad.id), save(), markSetupDirty(), renderAvatarPanel(), applyAvatarMode()) }, `Use ${sad.name}`)
-                : 'A “(Sad)” variant looks most like a struggling patient.',
-            );
-          })()
-        : null,
-      h(
-        'div',
-        { class: 'grid-2' },
-        range({ label: 'Video zoom', min: 0.7, max: 1.8, step: 0.05, value: s.heygen.zoom ?? 1, format: (v) => `${v.toFixed(2)}×`, onInput: (v) => ((s.heygen.zoom = v), save(), applyFraming(), applyAvatarMode()) }),
-        range({ label: 'Video vertical offset', min: -30, max: 30, step: 1, value: s.heygen.offsetY ?? 0, format: (v) => `${v}%`, onInput: (v) => ((s.heygen.offsetY = v), save(), applyFraming()) }),
-      ),
-      h(
-        'div',
-        { class: 'row' },
-        button('Refresh list', loadHeygenAvatars, { disabled: !rt.config?.liveAvatar }),
-        p.id === 'maria' ? button("Create from Maria's reference photo", () => createHeygenPhotoAvatar({ reference: 'maria' }), { disabled: !rt.config?.liveAvatar || Boolean(rt.heygenCreating), title: 'A HeyGen photo avatar made from assets/maria-reference/liveavatar-9x16.jpg (needs a custom-avatar slot on the LiveAvatar plan)' }) : null,
-      ),
-      h('label', { class: 'field' }, h('span', { class: 'label' }, 'Or create a photo avatar from an image (front-facing, evenly lit; only faces you have the right to use)'), fileInput),
-      rt.heygenCreating ? note(rt.heygenCreating) : null,
-      h(
-        'div',
-        { class: 'grid-2' },
-        select({ label: 'Video quality', options: [['very_high', 'Very high'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], value: s.heygen.quality, onChange: (v) => ((s.heygen.quality = v), save(), markSetupDirty()) }),
-        check({ label: 'Sandbox (free, 1-minute sessions, stock avatar only)', checked: s.heygen.sandbox, onChange: (v) => ((s.heygen.sandbox = v), save(), markSetupDirty(), renderAvatarPanel()) }),
-      ),
-      check({ label: 'Check what the avatar says: transcribe its voice after each reply and compare it with the transcript', checked: s.heygen.checkSpeech !== false, onChange: (v) => ((s.heygen.checkSpeech = v), save()) }),
-      note("Aphasia behaviour comes from the patient's profile (Patient tab). Use wired headphones or keep Session → Close the mic while the patient talks on."),
-    );
-  }
-
-  const viduGroup = s.avatarMode === 'vidu' ? renderViduGroup() : null;
-  fill($('panel-avatar'), modeGroup, liveGroup, heygenGroup, viduGroup, ['live', 'heygen', 'vidu'].includes(s.avatarMode) ? null : testGroup, s.avatarMode === '3d' ? render3dGroups() : null, localGroups);
+  fill($('dev-vidu'), renderViduGroup());
 }
-
-// ---- 3D avatar panel --------------------------------------------------------
 
 const prettyShape = (key) => {
   const both = key.endsWith('*');
@@ -3819,7 +3539,7 @@ function renderSessionPanel() {
   const modelIsCustom = !LIVE_MODELS.includes(s.model);
   const setupPre = h('pre', { class: 'code', hidden: true });
 
-  fill($('panel-session'), 
+  const groups = [
     group(
       'Connection',
       select({
@@ -3837,7 +3557,7 @@ function renderSessionPanel() {
       note(
         s.backend === 'vertex'
           ? 'Uses OAuth through the local server (GOOGLE_CLOUD_ACCESS_TOKEN or Application Default Credentials). Required for Gemini Live Avatar video.'
-          : 'Uses GEMINI_API_KEY through the local server; the key never reaches the browser. Audio output, so use the 3D or 2D avatar.',
+          : 'Uses GEMINI_API_KEY through the local server; the key never reaches the browser.',
       ),
       keyCheckWidget(s.backend),
       select({
@@ -3972,7 +3692,11 @@ function renderSessionPanel() {
       ),
       setupPre,
     ),
-  );
+  ];
+  // the Session tab keeps what a clinician may want to switch; the model, turn-taking and prompt settings are in the Developer tab
+  const [connection, turnTaking, recording, feedback, movements, expressions, senses, behavior, setupMessage] = groups;
+  fill($('panel-session'), recording, feedback, movements, expressions);
+  fill($('dev-session'), connection, turnTaking, senses, behavior, setupMessage);
 }
 
 function keyCheckWidget(backend) {
@@ -4070,10 +3794,37 @@ function renderTaskPanel() {
   fill($('panel-task'), 
     studentMode && !active && !T.started ? studentBriefing() : null,
     group(
-      studentMode ? `Task: ${task.label}` : 'Task',
-      // a student does the assignment's task
+      studentMode ? (assignedTasks().length > 1 ? `Your tasks (${assignedTasks().filter((t) => evidence.taskProgress[t.id]?.completed).length} of ${assignedTasks().length} done)` : `Task: ${task.label}`) : 'Task',
+      // a student does the assignment's tasks, one after another: each is listed, and they pick which comes next
       studentMode
-        ? null
+        ? assignedTasks().length > 1
+          ? h(
+              'div',
+              { class: 'task-list', role: 'list' },
+              assignedTasks().map((t, i) => {
+                const done = Boolean(evidence.taskProgress[t.id]?.completed);
+                const current = t.id === task.id;
+                return h(
+                  'button',
+                  {
+                    type: 'button',
+                    role: 'listitem',
+                    class: `task-pick${current ? ' current' : ''}${done ? ' done' : ''}`,
+                    'aria-current': current ? 'true' : undefined,
+                    disabled: T.started && !current,
+                    onclick: () => {
+                      if (T.started || current) return;
+                      state.taskId = t.id;
+                      renderTaskPanel();
+                    },
+                  },
+                  h('span', { class: 'task-num' }, done ? '✓' : String(i + 1)),
+                  h('span', {}, `${t.section === '—' ? '' : `${t.section} · `}${t.label}`),
+                  h('small', {}, done ? 'done' : current ? (T.started ? 'in progress' : 'next') : 'to do'),
+                );
+              }),
+            )
+          : null
         : select({
             options: TASKS.map((t) => [t.id, `${t.section === '—' ? '' : `${t.section} · `}${t.label}`]),
             value: state.taskId,
@@ -4467,7 +4218,7 @@ function selectTab(tab) {
   save();
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   for (const p of document.querySelectorAll('.panel')) p.hidden = p.dataset.panel !== tab;
-  if (tab !== 'avatar' && (rt.previewing || rt.previewing3d)) {
+  if (tab !== 'developer' && (rt.previewing || rt.previewing3d)) {
     rt.previewing = false;
     rt.previewing3d = false;
     avatar.stopPreview();
@@ -4477,7 +4228,7 @@ function selectTab(tab) {
     renderEvidencePanel();
   }
   if (tab === 'task') renderTaskPanel();
-  if (tab === 'avatar') renderAvatarPanel();
+  if (tab === 'developer') renderAvatarPanel();
 }
 
 let evidenceRenderTimer = null;
@@ -4505,24 +4256,58 @@ async function loadStudent() {
     return studentBlocked(err.message);
   }
   $('studentName').textContent = rt.student.name;
-  if (!rt.assignments.length) return studentBlocked('Your instructor has not set up an assignment yet. Check back later.');
+  // every assignment goes to every student: a page left open picks up new (and archived) ones by itself
+  setInterval(refreshAssignments, 30_000);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refreshAssignments());
+  if (!rt.assignments.length) return studentBlocked('Your instructor has not set up an assignment yet. This page checks for new ones by itself.');
   chooseAssignment(rt.assignments[0].id);
+}
+
+/**
+ * Check the class's assignments again (newest first). Between sessions a new one opens at once, with a notice; an
+ * archived one closes. During a session nothing changes until it ends: the list just stays up to date.
+ */
+async function refreshAssignments() {
+  if (rt.refreshingAssignments) return;
+  rt.refreshingAssignments = true;
+  try {
+    const res = await fetch('/api/me');
+    if (!res.ok) return;
+    const list = (await res.json()).assignments ?? [];
+    const known = new Set(rt.assignments.map((a) => a.id));
+    const added = list.filter((a) => !known.has(a.id));
+    const same = list.length === rt.assignments.length && !added.length;
+    if (same) return;
+    rt.assignments = list;
+    if (rt.active || rt.connecting || rt.task?.started || rt.submitting) return; // after the session
+    if (added.length) {
+      chooseAssignment(added[0].id);
+      notice(`New assignment: ${added[0].title}`, 'ok');
+    } else if (!list.length) studentBlocked('Your instructor has not set up an assignment yet. This page checks for new ones by itself.');
+    else if (!list.some((a) => a.id === rt.assignment?.id)) chooseAssignment(list[0].id); // the open one was archived
+    else renderTaskPanel(); // the assignment list in the briefing
+  } catch {
+    // offline for a moment: the next check tries again
+  } finally {
+    rt.refreshingAssignments = false;
+  }
 }
 
 /** The assignment's setup: patient, avatar, task and tips, for this page only (never stored in the browser). */
 function chooseAssignment(id) {
   const a = rt.assignments.find((x) => x.id === id) ?? rt.assignments[0];
   rt.assignment = a;
-  const { profile, avatarMode, taskId, backend, model, coach } = a.setup;
+  const { profile, taskId, backend, model, coach } = a.setup;
   state.profiles[profile.id] = deepMerge(structuredClone(DEFAULT_PROFILES[profile.id] ?? {}), profile);
   state.profileId = profile.id;
-  Object.assign(state.session, { avatarMode, record: true, camera: false, temperatureOverride: false, vadMode: 'auto' });
-  if (avatarMode === 'vidu') state.session.stageShape = 'wide'; // the photo of her at the table is landscape
+  // always Vidu S2, even for an assignment made when other avatars existed; her photo at the table is landscape
+  Object.assign(state.session, { avatarMode: 'vidu', stageShape: 'wide', record: true, camera: false, temperatureOverride: false, vadMode: 'auto' });
   if (backend && rt.config?.backends?.[backend]) state.session.backend = backend;
   if (model) state.session.model = model;
   // tracked for the instructor and the AI, never shown live: only the tips the instructor chose
   state.session.coach = { ...state.session.coach, pace: coach?.pace !== false, face: coach?.face !== false, expression: true, expressionLive: false, movement: true, movementLive: false };
-  state.taskId = TASKS.some((t) => t.id === taskId) ? taskId : 'conversation';
+  const ids = a.setup.taskIds?.length ? a.setup.taskIds : [taskId];
+  state.taskId = ids.find((id) => TASKS.some((t) => t.id === id)) ?? 'conversation';
   updateStageName();
   syncCharacter();
   applyStageShape();
@@ -4762,6 +4547,13 @@ document.querySelector('.tabs').addEventListener('click', (e) => {
   if (tab) selectTab(tab);
 });
 els.startBtn.addEventListener('click', startSession);
+$('resetSettingsBtn').addEventListener('click', async () => {
+  if (rt.active || rt.connecting) return notice('End the session first.', 'warn');
+  if (!(await ask('Reset every setting in this browser to its default? Edited patient profiles go back to the built-in ones. Recordings, uploaded photos and the class are not changed.', { ok: 'Reset', danger: true }))) return;
+  clearTimeout(saveTimer);
+  localStorage.removeItem(STORE_KEY);
+  location.reload();
+});
 els.stopBtn.addEventListener('click', stopSession);
 els.muteBtn.addEventListener('click', toggleMute);
 window.addEventListener('beforeunload', () => rt.live?.close());

@@ -26,7 +26,8 @@ import { ANALYSIS_INSTRUCTION, ANALYSIS_SCHEMA, sessionRecord, mockAnalysis } fr
 import { voiceTemperature } from './public/js/audio-io.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ENV_FILE = path.join(__dirname, '.env');
+// ENV_FILE: another .env (the offline tests point it at none, so no real key, Vidu's included, is ever used)
+const ENV_FILE = process.env.ENV_FILE ? path.resolve(process.env.ENV_FILE) : path.join(__dirname, '.env');
 
 // Everything the server prints also goes to .cache/server.log (gitignored, local only), so a session
 // can be checked afterwards without the terminal it ran in.
@@ -826,15 +827,15 @@ async function viduKey() {
   return key;
 }
 
-// Maria's default photo for Vidu: seated at the therapy table with the naming task's picture card standing in
+// Maria's and Ben's default photos for Vidu: seated at the therapy table with the naming task's picture card standing in
 // front of her, and its objects (written from the photo; the page uses them when no photo of hers is uploaded)
-const VIDU_REFERENCE_IMAGES = { maria: 'assets/maria-reference/vidu-table-card.jpg' };
-const VIDU_REFERENCE_SCENES = { maria: 'assets/maria-reference/vidu-table-card.scene.json' };
+const VIDU_REFERENCE_IMAGES = { maria: 'assets/maria-reference/vidu-table-card.jpg', ben: 'assets/ben-reference/vidu-table-card.jpg' };
+const VIDU_REFERENCE_SCENES = { maria: 'assets/maria-reference/vidu-table-card.scene.json', ben: 'assets/ben-reference/vidu-table-card.scene.json' };
 const VIDU_IMAGE_RE = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/;
 
 async function handleViduApi(req, res, pathname) {
   try {
-    // the reference photo itself, shown in the Avatar tab and on the stage before a session
+    // the reference photo itself, shown in the Developer tab and on the stage before a session
     const ref = /^\/api\/vidu\/reference\/(\w+)$/.exec(pathname);
     if (req.method === 'GET' && ref && VIDU_REFERENCE_IMAGES[ref[1]]) {
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=3600' });
@@ -859,7 +860,7 @@ async function handleViduApi(req, res, pathname) {
       let imageUri = typeof body.image === 'string' && VIDU_IMAGE_RE.test(body.image) ? body.image : null;
       const reference = VIDU_REFERENCE_IMAGES[body.reference];
       if (!imageUri && reference) imageUri = `data:image/jpeg;base64,${(await readFile(path.join(__dirname, reference))).toString('base64')}`;
-      if (!imageUri) return sendJson(res, 400, { error: 'Choose an image for the Vidu character in the Avatar tab.' });
+      if (!imageUri) return sendJson(res, 400, { error: 'Choose an image for the Vidu character in the Developer tab.' });
       const p = body.pacing, num = (v, lo, hi) => Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : null;
       const pacing = p && Array.isArray(p.stretch) && num(p.stretch[0], 1, 4) && num(p.stretch[1], 1, 4)
         ? { stretch: [num(p.stretch[0], 1, 4), Math.max(num(p.stretch[0], 1, 4), num(p.stretch[1], 1, 4))], maxPauseS: num(p.maxPauseS, 0.5, 3.5) ?? 2.2 } : null;
@@ -1136,6 +1137,8 @@ async function route(req, res) {
       vertexLocation: GCP_PROJECT ? GCP_LOCATION : null,
       embedOrigins: EMBED_ORIGINS,
       analysisVideo: ANALYSIS_VIDEO, // the student's page records a small video copy for the AI only with ANALYSIS_VIDEO=1
+      // TEST_AVATAR=local|3d: the offline tests run sessions on a free built-in avatar instead of Vidu (the only one otherwise)
+      testAvatar: ['local', '3d'].includes(env('TEST_AVATAR')) ? env('TEST_AVATAR') : null,
     });
   }
   if (pathname === '/api/check-key' && req.method === 'GET') {

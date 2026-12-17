@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { buildSystemPrompt, adaptVoicePrompt, DEFAULT_PROFILES, VOICES, PATIENT_STATE_TOOL } from '../../public/js/profiles.js';
+import { buildSystemPrompt, adaptVoicePrompt, DEFAULT_PROFILES, SEVERITY_PRESETS, severityPreset, pacingFor, VOICES, PATIENT_STATE_TOOL } from '../../public/js/profiles.js';
 import { TASKS, itemDirection } from '../../public/js/tasks.js';
 import { sniffMp4, parseInit } from '../../public/js/video-player.js';
 import { ARKIT, VISEMES, DEFAULT_EXPRESSIONS_3D, DEFAULT_TUNING_3D, CHARACTERS, canonicalMorph, expandPreset } from '../../public/js/avatar3d.js';
@@ -43,32 +43,58 @@ test('a pasted VOICE prompt is kept verbatim inside the live-voice adapter', () 
   assert.match(adaptVoicePrompt('X', {}), /X\n=== END OF VOICE PATIENT PROFILE ===/);
 });
 
-test("Maria's profile: severe non-fluent aphasia, cannot count to ten alone, sad, distorted attempts, no held vowels, stays in character", () => {
+test("Maria's profile: severe non-fluent aphasia, counting and perseveration from their settings, sad, distorted attempts, no held vowels, stays in character", () => {
   const m = DEFAULT_PROFILES.maria;
   assert.equal(m.aphasiaType, 'broca');
   assert.equal(m.severity, 'severe');
-  assert.ok(m.version > 1, 'a version bump replaces copies saved in browsers');
+  assert.ok(m.version > 3, 'a version bump replaces copies saved in browsers');
   const prompt = buildSystemPrompt(m);
   assert.match(prompt, /SPECIFIC BEHAVIOURS/);
-  assert.match(prompt, /cannot count from 1 to 10/);
-  assert.match(prompt, /counts along with her/);
+  assert.match(prompt, /HOW SEVERE IT IS \(severe\)/);
+  assert.match(prompt, /one to three words/);
+  assert.match(prompt, /Automatic speech: .*Never be right every time, and never wrong every time/);
+  assert.match(prompt, /Perseveration: /);
   assert.match(prompt, /Brain fog/);
   assert.match(prompt, /Never hum or hold a steady vowel/);   // a held vowel is what the drone check cuts
   assert.match(prompt, /Mood: low and sad/);
   assert.match(prompt, /DISTORTED and searching/);
   assert.equal(m.voice, 'Sulafat');   // Gacrux measured 128 Hz, in the male range
-  assert.deepEqual(m.pacing, { stretch: [1.6, 2.6], maxPauseS: 2.2 });   // her long pauses come from the pacer, not the prompt
+  assert.deepEqual(pacingFor(m), { stretch: [1.6, 2.6], maxPauseS: 2.2 });   // her long pauses come from the pacer, not the prompt
   assert.match(prompt, /Stay Maria no matter what/);
 });
 
-test("Ben's profile: severe, sad and struggling, distorted attempts, counts with effort, no held vowels, stays in character", () => {
+test("Ben's profile: severe, sad and struggling, distorted attempts, no held vowels, stays in character", () => {
   const b = DEFAULT_PROFILES.ben;
   assert.equal(b.aphasiaType, 'broca');
-  assert.ok(b.version > 1, 'a version bump replaces copies saved in browsers');
+  assert.ok(b.version > 2, 'a version bump replaces copies saved in browsers');
   const prompt = buildSystemPrompt(b);
-  for (const re of [/SPECIFIC BEHAVIOURS/, /Mood: low and sad/, /DISTORTED and searching/, /gets to ten one number at a time/, /Never hum or hold a steady vowel/, /Stay Ben no matter what/]) assert.match(prompt, re);
+  for (const re of [/SPECIFIC BEHAVIOURS/, /HOW SEVERE IT IS \(severe\)/, /Mood: low and sad/, /DISTORTED and searching/, /Never hum or hold a steady vowel/, /Stay Ben no matter what/]) assert.match(prompt, re);
   assert.equal(b.voice, 'Algenib');
-  assert.deepEqual(b.pacing, { stretch: [1.6, 2.6], maxPauseS: 2.2 });
+  assert.deepEqual(pacingFor(b), { stretch: [1.6, 2.6], maxPauseS: 2.2 });
+});
+
+test('severity: each level acts differently, and nothing in the built-in patients is written for one level only', () => {
+  const at = (p, severity) => buildSystemPrompt({ ...p, severity, ...SEVERITY_PRESETS[severity] });
+  for (const p of [DEFAULT_PROFILES.maria, DEFAULT_PROFILES.ben]) {
+    const [mild, moderate, severe] = ['mild', 'moderate', 'severe'].map((s) => at(p, s));
+    assert.match(mild, /four to eight words/);
+    assert.match(mild, /about fifteen seconds/);
+    assert.match(moderate, /two to five words/);
+    assert.match(severe, /one to three words/);
+    assert.match(severe, /at most about eight seconds/);
+    // severe keeps the wording that made the patient struggle before 16 Dec (without it the speech came out fluent)
+    for (const re of [/Never brisk, never fluent/, /every sound costs work/, /long silent searching blocks/, /Never a complete, fluent sentence/, /Telegraphic: content words only/, /never in a smooth run/]) assert.match(severe, re);
+    for (const text of [mild, moderate]) {
+      assert.doesNotMatch(text, /one to (three|four|five) words|Never a complete|at most about eight seconds|never fluent|smooth run/, 'no severe-only rule leaks into a milder level');
+    }
+  }
+  // a fluent aphasia gets the fluent version of the same level
+  const wernicke = buildSystemPrompt({ ...DEFAULT_PROFILES.maria, aphasiaType: 'wernicke', severity: 'severe', ...severityPreset('severe', 'wernicke') });
+  assert.match(wernicke, /carries little meaning/);
+  assert.doesNotMatch(wernicke, /one to three words/);
+  // the pauses follow the severity
+  assert.ok(pacingFor({ severity: 'mild' }).maxPauseS < pacingFor({ severity: 'moderate' }).maxPauseS);
+  assert.ok(pacingFor({ severity: 'moderate' }).maxPauseS < pacingFor({ severity: 'severe' }).maxPauseS);
 });
 
 test('the expression function is blocking (non-blocking + silent made the model stop speaking)', () => {

@@ -6,9 +6,12 @@ import { keepKeys, withKey } from './access.js';
 import { DEFAULT_PROFILES, APHASIA_TYPES } from './profiles.js';
 import { TASKS, OUTCOMES, CUES } from './tasks.js';
 import { OUT_OF } from './rubric.js';
+import { ask } from './ask.js';
 
 const LAB_STORE_KEY = 'voice-live-lab:v1'; // the lab's own settings in this browser (app.js): its edited patients
-const AVATARS = { '3d': '3D patient', local: '2D face', vidu: 'Vidu photoreal', heygen: 'HeyGen photoreal' };
+const AVATARS = { '3d': '3D patient', local: '2D face', vidu: 'Vidu photoreal', heygen: 'HeyGen photoreal' }; // older assignments may name the others
+// patients with a built-in Vidu photo (the server's reference): a photo uploaded in one browser never reaches a student's
+const VIDU_PATIENTS = ['maria', 'ben'];
 const main = document.getElementById('classMain');
 let pollTimer = null;
 
@@ -193,8 +196,13 @@ async function renderReview(id) {
   score.addEventListener('input', () => (edited = true));
   const message = h('p', { class: 'note', role: 'status' });
   const send = async (action) => {
-    if (action === 'release' && !confirm(`Release this feedback and a score of ${score.value || '?'} / ${OUT_OF} to ${sub.studentName}? They will see it under My grades.`)) return;
-    if (action === 'withdraw' && !confirm(`Withdraw the grade from ${sub.studentName}? They will see "Awaiting review" again.`)) return;
+    if (action === 'release' && score.value === '') {
+      message.textContent = 'Give a score before releasing the grade.';
+      message.className = 'note warn';
+      return;
+    }
+    if (action === 'release' && !(await ask(`Release this feedback and a score of ${score.value} / ${OUT_OF} to ${sub.studentName}? They will see it under My grades.`, { ok: 'Release' }))) return;
+    if (action === 'withdraw' && !(await ask(`Withdraw the grade from ${sub.studentName}? They will see "Awaiting review" again.`, { ok: 'Withdraw' }))) return;
     try {
       await api(`/api/class/submissions/${sub.id}/review`, { method: 'POST', body: { action, feedback: feedback.value, score: score.value === '' ? null : Number(score.value) } });
       renderReview(sub.id).catch(failed);
@@ -327,12 +335,12 @@ async function renderStudents(flash = null) {
       await navigator.clipboard.writeText(linkFor(s.token));
       message.textContent = `Copied ${s.name}'s link. Send it to them only: it signs them in.`;
     } catch {
-      prompt(`${s.name}'s sign-in link (copy it):`, linkFor(s.token));
+      message.textContent = `Copy ${s.name}'s sign-in link and send it to them only: ${linkFor(s.token)}`; // no clipboard here
     }
   };
   const act = async (s, what) => {
     const q = what === 'link' ? `Make a new link for ${s.name}? Their old link stops working.` : `Remove ${s.name}? Their link stops working; their submitted sessions stay.`;
-    if (!confirm(q)) return;
+    if (!(await ask(q, { ok: what === 'link' ? 'Make a new link' : 'Remove', danger: what !== 'link' }))) return;
     await api(`/api/class/students/${s.id}/${what}`, { method: 'POST' });
     renderStudents(what === 'link' ? `${s.name} has a new link: copy it and send it to them.` : `${s.name} was removed.`).catch(failed);
   };
@@ -408,19 +416,22 @@ async function renderAssignments(flash = null) {
   const title = h('input', { type: 'text', required: true, placeholder: 'e.g. Week 3: object naming with Maria', 'aria-label': 'Title' });
   const instructions = h('textarea', { rows: 4, placeholder: 'What the student should do, as they will read it before starting.', 'aria-label': 'Instructions' });
   const opt = (v, label, disabled = false) => h('option', { value: v, disabled }, label);
-  const patient = h('select', { 'aria-label': 'Patient' }, Object.values(profiles).map((p) => opt(p.id, `${p.name}${p.aphasiaType ? ` · ${p.severity ?? ''} ${APHASIA_TYPES[p.aphasiaType]?.label ?? p.aphasiaType}` : ''}`)));
+  const patient = h('select', { 'aria-label': 'Patient' }, Object.values(profiles).filter((p) => VIDU_PATIENTS.includes(p.id)).map((p) => opt(p.id, `${p.name}${p.aphasiaType ? ` · ${p.severity ?? ''} ${APHASIA_TYPES[p.aphasiaType]?.label ?? p.aphasiaType}` : ''}`)));
   patient.value = profiles.maria ? 'maria' : Object.keys(profiles)[0];
   const avatar = h(
     'select',
     { 'aria-label': 'Avatar' },
-    opt('3d', '3D patient (free)'),
-    opt('local', '2D face (free)'),
-    opt('vidu', 'Vidu photoreal (paid, about $18 per hour of practice)', !config.vidu),
-    opt('heygen', 'HeyGen photoreal (paid)', !config.liveAvatar),
+    opt('vidu', config.vidu ? 'Vidu photoreal (about $18 per hour of practice)' : 'Vidu photoreal (not set up: VIDU_API_KEY missing)'),
   );
-  const task = h('select', { 'aria-label': 'Task' }, TASKS.map((t) => opt(t.id, `${t.section === '—' ? '' : `${t.section} · `}${t.label}`)));
-  task.value = 'naming';
-  if (!task.value) task.value = TASKS[0].id;
+  // the tasks of the session: a student can do several, one after another, in a single session
+  const taskBoxes = TASKS.map((t) => h('input', { type: 'checkbox', value: t.id, checked: t.id === 'naming' }));
+  const tasks = h(
+    'fieldset',
+    { class: 'field task-checks' },
+    h('legend', {}, 'Tasks'),
+    TASKS.map((t, i) => h('label', { class: 'check' }, taskBoxes[i], ` ${t.section === '—' ? '' : `${t.section} · `}${t.label}`)),
+    h('small', { class: 'muted' }, 'Tick one or more: the student does them one after another in the same session.'),
+  );
   const pace = h('input', { type: 'checkbox', checked: true });
   const smile = h('input', { type: 'checkbox', checked: true });
   const message = h('p', { class: 'note', role: 'status' }, flash ?? '');
@@ -430,13 +441,18 @@ async function renderAssignments(flash = null) {
 
   const create = async (e) => {
     e.preventDefault();
+    const taskIds = taskBoxes.filter((b) => b.checked).map((b) => b.value);
+    if (!taskIds.length) {
+      message.textContent = 'Tick at least one task.';
+      return;
+    }
     try {
       await api('/api/class/assignments', {
         method: 'POST',
         body: {
           title: title.value,
           instructions: instructions.value,
-          setup: { profile: profiles[patient.value], avatarMode: avatar.value, taskId: task.value, backend, model: lab?.session?.model ?? null, coach: { pace: pace.checked, face: smile.checked } },
+          setup: { profile: profiles[patient.value], avatarMode: avatar.value, taskIds, taskId: taskIds[0], backend, model: lab?.session?.model ?? null, coach: { pace: pace.checked, face: smile.checked } },
         },
       });
       renderAssignments('Assignment created: your students see it the next time they open their link.').catch(failed);
@@ -449,6 +465,7 @@ async function renderAssignments(flash = null) {
     renderAssignments(a.archived ? `“${a.title}” is open to students again.` : `“${a.title}” is archived: students no longer see it.`).catch(failed);
   };
   const taskLabel = (id) => TASKS.find((t) => t.id === id)?.label ?? id;
+  const taskLabels = (setup) => (setup.taskIds?.length ? setup.taskIds : [setup.taskId]).map(taskLabel).join(' + ');
   fill(
     main,
     h(
@@ -461,7 +478,8 @@ async function renderAssignments(flash = null) {
         h('h3', {}, 'New assignment'),
         field('Title', title),
         field('Instructions for students', instructions),
-        h('div', { class: 'form-grid' }, field('Patient', patient, 'As edited in the lab in this browser'), field('Avatar', avatar), field('Task', task)),
+        h('div', { class: 'form-grid' }, field('Patient', patient, 'As edited in the lab in this browser'), field('Avatar', avatar)),
+        tasks,
         h('div', { class: 'row' }, h('label', { class: 'check' }, pace, ' Tip when they speak too fast'), h('label', { class: 'check' }, smile, ' Positive tip when they smile')),
         h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'Create assignment')),
         message,
@@ -474,7 +492,7 @@ async function renderAssignments(flash = null) {
               h(
                 'div',
                 { class: 'assignment-head' },
-                h('div', {}, h('h3', {}, a.title, a.archived ? h('span', { class: 'chip-status' }, 'Archived') : null), h('p', { class: 'muted' }, [a.setup.profile?.name, taskLabel(a.setup.taskId), AVATARS[a.setup.avatarMode] ?? a.setup.avatarMode, `created ${when(a.createdAt)}`].join(' · '))),
+                h('div', {}, h('h3', {}, a.title, a.archived ? h('span', { class: 'chip-status' }, 'Archived') : null), h('p', { class: 'muted' }, [a.setup.profile?.name, taskLabels(a.setup), AVATARS[a.setup.avatarMode] ?? a.setup.avatarMode, `created ${when(a.createdAt)}`].join(' · '))),
                 button(a.archived ? 'Restore' : 'Archive', () => toggle(a)),
               ),
               a.instructions ? h('p', { class: 'brief-text' }, a.instructions) : null,
