@@ -368,7 +368,7 @@ VOICE embeds it with the camera, microphone and autoplay allowed:
 
 Messages (`window.postMessage`), only with the embedding page and only if its origin is one of `EMBED_ORIGINS`:
 
-| From the lab `{ source: 'vovipa', type, … }` | |
+| From the lab `{ source: 'Clearcue', type, … }` | |
 | :--- | :--- |
 | `ready` | patient, task, avatarMode, recording |
 | `session_started` | sessionId, patient, avatarMode, task, recording |
@@ -382,7 +382,7 @@ Messages (`window.postMessage`), only with the embedding page and only if its or
 | `recording_saved` | id, seconds, complete, `urls` (the saved videos, with the key) |
 | `session_ended` | summary (duration, turns, latency, cues…) and the full `evidence` (turns, events, task outcomes) |
 
-To the lab: `{ target: 'vovipa', type: 'start' }`, `{ type: 'end' }`, `{ type: 'task', task: 'completion' }`. `public/embed-test.html` is a test host page that does all of this (open `/embed-test.html?avatar=vidu`).
+To the lab: `{ target: 'Clearcue', type: 'start' }`, `{ type: 'end' }`, `{ type: 'task', task: 'completion' }`. `public/embed-test.html` is a test host page that does all of this (open `/embed-test.html?avatar=vidu`).
 
 **Hosting.** voice-sim.org is served over HTTPS, so the lab must be too, on a public host. `Dockerfile` builds it for any container host with HTTPS and WebSockets (Google Cloud Run, AWS App Runner, Fly.io). Settings are environment variables, the same names as `.env`, plus:
 
