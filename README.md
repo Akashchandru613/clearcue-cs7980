@@ -1,4 +1,4 @@
-# VoViPa: a virtual patient with aphasia, live
+# Clearcue: a virtual patient with aphasia, live
 
 The VOICE Live Lab: a standalone sandbox for trying **Gemini 3.8 Live** with a VOICE-style virtual patient. It recreates the VOICE session loop: patient profile → spoken conversation → avatar speech, expression and motion → task sections with cueing → separately recorded evidence → feedback. It does this without touching `voice-sim-app` or `voicesim-unity`.
 
