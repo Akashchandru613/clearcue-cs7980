@@ -1,4 +1,4 @@
-import { ACCESS_KEY, STUDENT_TOKEN, withKey, keepKeys } from './access.js'; // first: every request after this carries a hosted copy's key
+import { ACCESS_KEY, ADMIN_KEY, STUDENT_TOKEN, withKey, keepKeys } from './access.js'; // first: every request after this carries a hosted copy's key
 import { LocalAvatar, DEFAULT_TUNING, DEFAULT_EMOTION_PRESETS, EMOTIONS, MOTIONS, FACE_PARAMS, HAIR_STYLES } from './avatar.js';
 import { MicStreamer, PcmPlayer, base64ToBytes, bytesToBase64, DroneDetector, HissTrimmer, SilenceDetector, transcriptRecall, pcmToWav, MIN_VOICE_TEMPERATURE, MAX_VOICE_TEMPERATURE, voiceTemperature } from './audio-io.js';
 import { AvatarVideoPlayer, sniffMp4 } from './video-player.js';
@@ -4779,6 +4779,8 @@ applyAvatarMode();
 updateControls();
 for (const message of startupNotices) notice(message, 'warn');
 if (!studentMode && !embedMode) $('classLink').href = keepKeys('/instructor.html');
+// a hosted copy opened with the lab link (key= but no staff admin=) cannot manage the class: hide the dead end
+if (ACCESS_KEY && !ADMIN_KEY) $('classLink').style.display = 'none';
 if (studentMode) {
   for (const b of document.querySelectorAll('.student-nav button')) b.addEventListener('click', () => showStudentView(b.dataset.view));
   updateControls(); // nothing to start until the assignment is loaded

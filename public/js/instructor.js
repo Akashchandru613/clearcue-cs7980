@@ -50,7 +50,7 @@ async function api(path, { method = 'GET', body } = {}) {
 }
 
 function failed(err) {
-  const msg = err.status === 403 ? 'This page is for instructors. On a hosted copy, open it with the staff link (it ends in …&admin=…).' : `Something went wrong: ${err.message}`;
+  const msg = err.status === 403 ? 'This page needs the staff link. The lab link cannot add students or grade. Open the “Staff: class and grading” link instead (it ends in …&admin=…).' : `Something went wrong: ${err.message}`;
   fill(main, h('div', { class: 'class-inner' }, note(msg, 'warn')));
 }
 
