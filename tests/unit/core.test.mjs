@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { buildSystemPrompt, adaptVoicePrompt, DEFAULT_PROFILES, SEVERITY_PRESETS, severityPreset, pacingFor, VOICES, PATIENT_STATE_TOOL } from '../../public/js/profiles.js';
+import { buildSystemPrompt, adaptVoicePrompt, DEFAULT_PROFILES, SEVERITY_PRESETS, severityPreset, pacingFor, VOICES, PATIENT_STATE_TOOL, currentProfile } from '../../public/js/profiles.js';
 import { TASKS, itemDirection } from '../../public/js/tasks.js';
 import { sniffMp4, parseInit } from '../../public/js/video-player.js';
 import { ARKIT, VISEMES, DEFAULT_EXPRESSIONS_3D, DEFAULT_TUNING_3D, CHARACTERS, canonicalMorph, expandPreset } from '../../public/js/avatar3d.js';
@@ -199,4 +199,20 @@ test('Vidu table scene: the prompt lists exactly the objects on the table, and h
   const tool = objectTool(scene);
   assert.deepEqual(tool.parameters.properties.object.enum, ['paper cup', 'tissue box']);
   assert.equal(tool.behavior, 'BLOCKING');
+});
+
+test('an older saved or assigned Maria or Ben gets today\'s severe struggle and smile-only-at-praise mood', () => {
+  for (const id of ['maria', 'ben']) {
+    const old = { id, version: 1, name: 'Old name', severity: 'severe', aphasiaType: 'broca', behaviours: 'Speaks in full, fluent sentences.', voiceDirection: 'Brisk and cheerful.' };
+    const p = currentProfile(old);
+    assert.equal(p.version, DEFAULT_PROFILES[id].version);
+    assert.equal(p.name, 'Old name');
+    assert.doesNotMatch(p.behaviours, /fluent sentences/);
+    const prompt = buildSystemPrompt(p);
+    for (const re of [/every sound costs work/, /Never brisk, never fluent/, /MOOD \(the whole session/, /smile only when the student compliments/]) assert.match(prompt, re);
+    // a current copy is kept as it is, and a milder severity chosen by the instructor keeps its own settings
+    const now = { ...DEFAULT_PROFILES[id], name: 'Kept' };
+    assert.equal(currentProfile(now), now);
+    assert.equal(currentProfile({ ...old, severity: 'mild' }).wordFinding, severityPreset('mild', 'broca').wordFinding);
+  }
 });

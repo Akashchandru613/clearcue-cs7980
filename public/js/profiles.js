@@ -314,6 +314,23 @@ function automaticSpeechText(p) {
   return `${what} ${ease}. Vary it from try to try: some tries you get the whole sequence right on your own; other tries you go wrong: you skip an item, repeat one, swap two, or stall partway ("one, two, three, five...", "Monday, Tuesday... Tuesday..."). When you go wrong you cannot fix it alone, but a cue from the clinician (saying the next item or its first sound, counting along with you, starting again together, or tapping the rhythm) gets you back on track and you finish it correctly. Never be right every time, and never wrong every time.${longer}`;
 }
 
+/**
+ * The current version of a built-in patient (Maria, Ben) for a copy saved in a browser or stored in an assignment.
+ * A copy written for an older version (for example the November one, before the severe struggling wording and the
+ * smile-only-at-praise mood) is replaced by the built-in patient, keeping only the instructor's choices: name,
+ * aphasia type and severity (whose typical speech settings are applied again). Other patients pass through unchanged.
+ */
+export function currentProfile(saved) {
+  const base = saved && DEFAULT_PROFILES[saved.id];
+  if (!base || (saved.version ?? 1) >= (base.version ?? 1)) return saved;
+  const p = structuredClone(base);
+  if (typeof saved.name === 'string' && saved.name.trim()) p.name = saved.name;
+  if (APHASIA_TYPES[saved.aphasiaType]) p.aphasiaType = saved.aphasiaType;
+  if (SEVERITIES[saved.severity]) p.severity = saved.severity;
+  if (p.severity !== base.severity || p.aphasiaType !== base.aphasiaType) Object.assign(p, severityPreset(p.severity, p.aphasiaType));
+  return p;
+}
+
 export function buildSystemPrompt(p, { emitCodes = true, scene = null } = {}) {
   if (p.promptOverride?.trim()) {
     const custom = p.adaptVoicePrompt === false ? p.promptOverride.trim() : adaptVoicePrompt(p.promptOverride.trim(), p);

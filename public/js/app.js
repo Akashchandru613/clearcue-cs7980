@@ -4,7 +4,7 @@ import { LocalAvatar, DEFAULT_TUNING, DEFAULT_EMOTION_PRESETS, EMOTIONS, MOTIONS
 import { MicStreamer, PcmPlayer, base64ToBytes, bytesToBase64, DroneDetector, HissTrimmer, SilenceDetector, transcriptRecall, pcmToWav, MIN_VOICE_TEMPERATURE, MAX_VOICE_TEMPERATURE, voiceTemperature } from './audio-io.js';
 import { AvatarVideoPlayer, sniffMp4 } from './video-player.js';
 import { LiveSession } from './live-session.js';
-import { DEFAULT_PROFILES, APHASIA_TYPES, SEVERITIES, severityPreset, pacingFor, VOICES, LANGUAGES, buildSystemPrompt, PATIENT_STATE_TOOL, objectTool, OBJECT_ACTIONS, findObject, objectHandling } from './profiles.js';
+import { DEFAULT_PROFILES, APHASIA_TYPES, SEVERITIES, severityPreset, currentProfile as currentBuiltIn, pacingFor, VOICES, LANGUAGES, buildSystemPrompt, PATIENT_STATE_TOOL, objectTool, OBJECT_ACTIONS, findObject, objectHandling } from './profiles.js';
 import { TASKS, CUES, OUTCOMES, itemDirection, itemCues, renderCardJpeg, cardItemDirection, cardNameDirection } from './tasks.js';
 import { TableCard, cardFace } from './table-card.js';
 import { EvidenceRecorder, fmt } from './evidence.js';
@@ -4298,7 +4298,8 @@ function chooseAssignment(id) {
   const a = rt.assignments.find((x) => x.id === id) ?? rt.assignments[0];
   rt.assignment = a;
   const { profile, taskId, backend, model, coach } = a.setup;
-  state.profiles[profile.id] = deepMerge(structuredClone(DEFAULT_PROFILES[profile.id] ?? {}), profile);
+  // an assignment made with an older copy of Maria or Ben gets today's patient (the severe struggle and the mood rule)
+  state.profiles[profile.id] = deepMerge(structuredClone(DEFAULT_PROFILES[profile.id] ?? {}), currentBuiltIn(profile));
   state.profileId = profile.id;
   // always Vidu S2, even for an assignment made when other avatars existed; her photo at the table is landscape
   Object.assign(state.session, { avatarMode: 'vidu', stageShape: 'wide', record: true, camera: false, temperatureOverride: false, vadMode: 'auto' });

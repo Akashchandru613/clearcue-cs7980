@@ -3,7 +3,7 @@
 // sign-in link, and the assignments students practise. On a hosted copy the page's link carries the staff key
 // (?key=…&admin=…), which access.js adds to every request.
 import { keepKeys, withKey, ADMIN_KEY, ADMIN_KEY_REMEMBERED, rememberAdminKey, forgetAdminKey } from './access.js';
-import { DEFAULT_PROFILES, APHASIA_TYPES } from './profiles.js';
+import { DEFAULT_PROFILES, APHASIA_TYPES, currentProfile } from './profiles.js';
 import { TASKS, OUTCOMES, CUES } from './tasks.js';
 import { OUT_OF } from './rubric.js';
 import { ask } from './ask.js';
@@ -451,7 +451,9 @@ async function renderAssignments(flash = null) {
   const [{ assignments }, config] = await Promise.all([api('/api/class/assignments'), api('/api/config').catch(() => ({}))]);
   const lab = labSettings();
   // the patients as edited in the lab in this browser, else the built-in ones
-  const profiles = { ...structuredClone(DEFAULT_PROFILES), ...(lab?.profiles ?? {}) };
+  // (a copy saved by an older version of the lab, such as November's, is replaced by today's Maria or Ben)
+  const profiles = structuredClone(DEFAULT_PROFILES);
+  for (const [id, saved] of Object.entries(lab?.profiles ?? {})) if (saved && typeof saved === 'object') profiles[id] = currentProfile({ ...saved, id: saved.id ?? id });
   const title = h('input', { type: 'text', required: true, placeholder: 'e.g. Week 3: object naming with Maria', 'aria-label': 'Title' });
   const instructions = h('textarea', { rows: 4, placeholder: 'What the student should do, as they will read it before starting.', 'aria-label': 'Instructions' });
   const opt = (v, label, disabled = false) => h('option', { value: v, disabled }, label);
