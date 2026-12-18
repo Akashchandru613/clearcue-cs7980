@@ -328,9 +328,29 @@ const hostedChecks = {
 };
 log('hosted copy:', JSON.stringify(hostedChecks));
 
+// the lab link (access key only) shows Class & grading; the class page asks for the staff key once and keeps it
+await send('Page.navigate', { url: `${H}/?key=shared-key-123` }, sessionId);
+const labButton = await waitFor(`(() => { const a = document.getElementById('classLink'); return a && a.offsetParent !== null && /key=shared-key-123/.test(a.href) && !/admin=/.test(a.href); })()`);
+await ev(`document.getElementById('classLink').click()`);
+const asksKey = await waitFor(`/Staff key needed/.test(document.body.innerText) && !!document.getElementById('staffKeyInput')`);
+await ev(`(() => { const i = document.getElementById('staffKeyInput'); i.value = 'wrong-key'; i.form.requestSubmit(); })()`);
+const wrongKey = await waitFor(`/did not work/.test(document.body.innerText)`);
+await ev(`(() => { const i = document.getElementById('staffKeyInput'); i.value = 'staff-key-456'; i.form.requestSubmit(); })()`);
+const keyWorks = await waitFor(`/Ben Ortiz|Submissions/.test(document.getElementById('classMain').innerText) && !/Staff key needed/.test(document.body.innerText)`);
+const staffPrompt = {
+  labButton,
+  asksKey,
+  wrongKey,
+  keyWorks,
+  keyNotInLinks: await ev(`!/admin=/.test(document.getElementById('labLink').href) && !/admin=/.test(location.href)`),
+  forgetShown: await ev(`/Forget staff key/.test(document.querySelector('.top-status').innerText)`),
+};
+log('staff key prompt:', JSON.stringify(staffPrompt));
+
 if (pageErrors.length) log('page errors:', pageErrors.slice(0, 5));
 const ok = {
   hostedCopy: Object.values(hostedChecks).every(Boolean),
+  staffKeyPrompt: Object.values(staffPrompt).every(Boolean),
   studentSeesOnlyPractice: Object.values(studentView).every(Boolean),
   sessionStarted: started,
   movesToNextTask: Object.values(nextTask).every(Boolean),

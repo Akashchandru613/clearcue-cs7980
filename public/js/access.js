@@ -7,7 +7,32 @@
 const params = new URLSearchParams(location.search);
 export const ACCESS_KEY = params.get('key') || null;
 export const STUDENT_TOKEN = /^[A-Za-z0-9_-]{20,64}$/.test(params.get('s') ?? '') ? params.get('s') : null;
-export const ADMIN_KEY = params.get('admin') || null;
+// The staff key can also be typed once on the class page (instructor.js), which keeps it in this browser, so the
+// lab link's Class & grading button works without the staff link. A key kept that way is sent only by the class page
+// and never written into a link.
+const STAFF_STORE = 'voice-live-lab:staff-key';
+const LINK_ADMIN = params.get('admin') || null;
+const ON_STAFF_PAGE = /\/instructor\.html$/.test(location.pathname);
+function storedAdmin() {
+  try {
+    return localStorage.getItem(STAFF_STORE) || null;
+  } catch {
+    return null;
+  }
+}
+export const ADMIN_KEY = LINK_ADMIN || (ON_STAFF_PAGE ? storedAdmin() : null);
+/** True when the staff key came from this browser rather than from the page's link. */
+export const ADMIN_KEY_REMEMBERED = !LINK_ADMIN && !!ADMIN_KEY;
+export function rememberAdminKey(value) {
+  try {
+    localStorage.setItem(STAFF_STORE, String(value).trim());
+  } catch {}
+}
+export function forgetAdminKey() {
+  try {
+    localStorage.removeItem(STAFF_STORE);
+  } catch {}
+}
 
 const HEADERS = [
   ['x-access-key', ACCESS_KEY],
@@ -38,6 +63,6 @@ export function withKey(url) {
 
 /** The same page's link parameters (key, s, admin), for a link to another page of the lab. */
 export function keepKeys(path) {
-  const add = [['key', ACCESS_KEY], ['admin', ADMIN_KEY]].filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+  const add = [['key', ACCESS_KEY], ['admin', LINK_ADMIN]].filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
   return add.length ? `${path}${path.includes('?') ? '&' : '?'}${add.join('&')}` : path;
 }

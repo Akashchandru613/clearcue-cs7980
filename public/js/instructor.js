@@ -2,7 +2,7 @@
 // grading form (nothing reaches the student until the grade is released), the roster with each student's personal
 // sign-in link, and the assignments students practise. On a hosted copy the page's link carries the staff key
 // (?key=…&admin=…), which access.js adds to every request.
-import { keepKeys, withKey } from './access.js';
+import { keepKeys, withKey, ADMIN_KEY, ADMIN_KEY_REMEMBERED, rememberAdminKey, forgetAdminKey } from './access.js';
 import { DEFAULT_PROFILES, APHASIA_TYPES } from './profiles.js';
 import { TASKS, OUTCOMES, CUES } from './tasks.js';
 import { OUT_OF } from './rubric.js';
@@ -53,8 +53,37 @@ async function api(path, { method = 'GET', body } = {}) {
 }
 
 function failed(err) {
-  const msg = err.status === 403 ? 'This page needs the staff link. The lab link cannot add students or grade. Open the “Staff: class and grading” link instead (it ends in …&admin=…).' : `Something went wrong: ${err.message}`;
-  fill(main, h('div', { class: 'class-inner' }, note(msg, 'warn')));
+  if (err.status === 403) return askStaffKey();
+  fill(main, h('div', { class: 'class-inner' }, note(`Something went wrong: ${err.message}`, 'warn')));
+}
+
+/** Without the staff key the class pages refuse: ask for it once and keep it in this browser (access.js). */
+function askStaffKey() {
+  const wrong = !!ADMIN_KEY;
+  if (ADMIN_KEY_REMEMBERED) forgetAdminKey();
+  const input = h('input', { type: 'password', id: 'staffKeyInput', autocomplete: 'off', placeholder: 'Staff key', style: 'max-width:320px' });
+  const submit = (e) => {
+    e.preventDefault();
+    if (!input.value.trim()) return input.focus();
+    rememberAdminKey(input.value);
+    location.reload();
+  };
+  fill(
+    main,
+    h(
+      'div',
+      { class: 'class-inner' },
+      h('h2', {}, 'Staff key needed'),
+      note(
+        wrong
+          ? 'That staff key did not work. Check it and try again.'
+          : 'Class & grading is for instructors. Enter the staff key once; this browser remembers it. It is the admin= part of the “Staff: class and grading” link.',
+        wrong ? 'warn' : '',
+      ),
+      h('form', { class: 'row', onsubmit: submit }, input, button('Open class pages', null, { cls: 'btn primary', type: 'submit' })),
+    ),
+  );
+  input.focus();
 }
 
 /** The status of the AI's analysis and of the grade, as short labels. */
@@ -85,6 +114,16 @@ function route() {
 for (const b of document.querySelectorAll('.student-nav button')) b.addEventListener('click', () => (location.hash = b.dataset.view));
 window.addEventListener('hashchange', route);
 document.getElementById('labLink').href = keepKeys('/');
+// a staff key typed on this page is kept in this browser: let the instructor forget it on a shared computer
+if (ADMIN_KEY_REMEMBERED) {
+  const forget = h('a', { class: 'badge badge-link', href: '#', title: 'Remove the staff key from this browser' }, 'Forget staff key');
+  forget.addEventListener('click', (e) => {
+    e.preventDefault();
+    forgetAdminKey();
+    location.reload();
+  });
+  document.querySelector('.top-status').append(forget);
+}
 
 // ---- submissions --------------------------------------------------------------------------------------------------
 let listFilter = 'all';

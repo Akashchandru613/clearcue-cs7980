@@ -4571,8 +4571,6 @@ applyAvatarMode();
 updateControls();
 for (const message of startupNotices) notice(message, 'warn');
 if (!studentMode && !embedMode) $('classLink').href = keepKeys('/instructor.html');
-// a hosted copy opened with the lab link (key= but no staff admin=) cannot manage the class: hide the dead end
-if (ACCESS_KEY && !ADMIN_KEY) $('classLink').style.display = 'none';
 if (studentMode) {
   for (const b of document.querySelectorAll('.student-nav button')) b.addEventListener('click', () => showStudentView(b.dataset.view));
   updateControls(); // nothing to start until the assignment is loaded
